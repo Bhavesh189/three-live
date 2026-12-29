@@ -84,7 +84,7 @@ targets:
         # and Apple rejects submissions that reach the camera without a purpose string.
         NSCameraUsageDescription: >-
           Three-Live uses the camera to place your compiled 3D models into the room around
-          you with AR Quick Look.
+          you.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.google.threelive.demo

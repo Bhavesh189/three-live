@@ -21,8 +21,8 @@
   import ThreeLiveCompiler
 
   /// Minimal, zero-Aether iOS SDK quickstart: compiles shared Three.js preset scenes on device to
-  /// USDZ/GLB, renders them in RealityKit with orbit/tap interactivity, and launches Apple AR
-  /// Quick Look in one tap. For the full interactive editor, see `apps/studio/`.
+  /// USDZ/GLB, renders them in RealityKit with orbit/tap interactivity, and places them in the room
+  /// with ARKit in one tap (AR Quick Look where world tracking is unavailable). For the full interactive editor, see `apps/studio/`.
   @available(iOS 15.0, *)
   public struct ContentView: View {
     private let presets = SampleScenes.presets
@@ -35,6 +35,8 @@
     @State private var currentEntity: Entity?
     @State private var sceneBounds: (center: SIMD3<Double>, radius: Double) = (.zero, 1.5)
     @State private var runtimeSession: XRLiveRealityKitSession?
+    @State private var inAR = false
+    @State private var arHint: String?
 
     public init() {
       ThreeLiveCapabilities.defaultPolicy = .all
@@ -48,12 +50,24 @@
               entity: currentEntity,
               sceneBounds: sceneBounds,
               runtimeSession: runtimeSession,
-              onTapNode: { eventText = "Tapped \($0)" }
+              onTapNode: { eventText = "Tapped \($0)" },
+              inAR: inAR,
+              onARStatus: { status in
+                switch status {
+                case .searching: arHint = nil
+                case .readyToPlace: arHint = "Tap to place"
+                case .placed: arHint = "Drag to move • Pinch to scale • Twist to turn"
+                }
+              }
             )
+            .id(inAR)  // An ARView cannot change camera mode, so AR gets a new one.
             if isCompiling { ProgressView().tint(.white) }
           }
           .overlay(alignment: .topLeading) {
             if let statusText { hudPill(statusText).padding(12) }
+          }
+          .overlay(alignment: .top) {
+            if inAR, let arHint { hudPill(arHint).padding(.top, 48) }
           }
           .overlay(alignment: .bottomLeading) {
             if let eventText { hudPill(eventText).padding(12) }
@@ -81,9 +95,16 @@
             }
 
             Button {
-              Task { await presentAR() }
+              if inAR {
+                inAR = false
+              } else if QuickLookHelper.isARPlacementSupported {
+                arHint = nil
+                inAR = true
+              } else {
+                Task { await presentAR() }
+              }
             } label: {
-              Label("View in AR", systemImage: "arkit").frame(maxWidth: .infinity)
+              Label(inAR ? "Exit AR" : "View in AR", systemImage: "arkit").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(isCompiling || usdzData == nil)
@@ -115,6 +136,7 @@
       errorText = nil
       eventText = nil
       usdzData = nil
+      inAR = false
       runtimeSession?.stop()
       runtimeSession = nil
       currentEntity = nil
@@ -173,6 +195,8 @@
     let sceneBounds: (center: SIMD3<Double>, radius: Double)
     let runtimeSession: XRLiveRealityKitSession?
     let onTapNode: (String) -> Void
+    let inAR: Bool
+    let onARStatus: (XRArPlacementController.Status) -> Void
 
     final class KeyboardARView: ARView {
       var onPresses: (@MainActor (Set<UIPress>, Bool) -> Bool)?
@@ -215,10 +239,13 @@
       var lastPan: CGPoint = .zero
       var lastTouches = 0
       var updateSub: Cancellable?
+      var ar: XRArPlacementController?
 
       func gestureRecognizer(
         _ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer
-      ) -> Bool { a is UIPinchGestureRecognizer || b is UIPinchGestureRecognizer }
+      ) -> Bool {
+        [a, b].contains { $0 is UIPinchGestureRecognizer || $0 is UIRotationGestureRecognizer }
+      }
 
       @MainActor func applyCamera() {
         camera.look(at: SIMD3<Float>(orbit.target), from: SIMD3<Float>(orbit.eye), relativeTo: nil)
@@ -231,6 +258,7 @@
       @MainActor @objc func handleTap(_ r: UITapGestureRecognizer) {
         guard r.state == .ended, let view = arView else { return }
         if !view.isFirstResponder { _ = view.becomeFirstResponder() }
+        if ar?.handleTap() == true { return }
         orbit.touch(now: ProcessInfo.processInfo.systemUptime)
         if let hit = view.hitTest(r.location(in: view), query: .nearest, mask: .all).first {
           _ = session?.handleTap(on: hit.entity, hitPoint: hit.position)
@@ -241,6 +269,10 @@
       @MainActor @objc func handlePan(_ r: UIPanGestureRecognizer) {
         guard let view = arView else { return }
         let loc = r.location(in: view)
+        if let ar {
+          ar.handlePan(r.state, at: loc)
+          return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         switch r.state {
         case .began:
@@ -261,17 +293,31 @@
 
       @MainActor @objc func handlePinch(_ r: UIPinchGestureRecognizer) {
         guard r.state == .changed else { return }
-        orbit.pinch(scale: Double(r.scale), now: ProcessInfo.processInfo.systemUptime)
+        if let ar {
+          ar.handlePinch(factor: r.scale)
+        } else {
+          orbit.pinch(scale: Double(r.scale), now: ProcessInfo.processInfo.systemUptime)
+        }
         r.scale = 1.0
+      }
+
+      @MainActor @objc func handleRotation(_ r: UIRotationGestureRecognizer) {
+        guard r.state == .changed else { return }
+        ar?.handleRotation(radians: r.rotation)
+        r.rotation = 0
       }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> ARView {
-      let view = KeyboardARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
-      view.environment.background = .color(UIColor(red: 0.043, green: 0.071, blue: 0.125, alpha: 1))
-      XRLiveRealityKitSession.configureStudioEnvironment(of: view)
+      let view = KeyboardARView(
+        frame: .zero, cameraMode: inAR ? .ar : .nonAR, automaticallyConfigureSession: false)
+      if !inAR {
+        view.environment.background = .color(
+          UIColor(red: 0.043, green: 0.071, blue: 0.125, alpha: 1))
+        XRLiveRealityKitSession.configureStudioEnvironment(of: view)
+      }
       let c = context.coordinator
       view.onPresses = { [weak c, weak view] presses, down in
         guard let c, let view else { return false }
@@ -288,16 +334,28 @@
       }
       let camAnchor = AnchorEntity(world: .zero); camAnchor.addChild(c.camera)
       let modelAnchor = AnchorEntity(world: .zero); modelAnchor.addChild(c.pivot)
-      view.scene.addAnchor(camAnchor); view.scene.addAnchor(modelAnchor)
+      if !inAR { view.scene.addAnchor(camAnchor) }
+      view.scene.addAnchor(modelAnchor)
       let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.handlePan(_:)))
       let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.handlePinch(_:)))
       pan.maximumNumberOfTouches = 2; pan.delegate = c; pinch.delegate = c
       view.addGestureRecognizer(UITapGestureRecognizer(target: c, action: #selector(Coordinator.handleTap(_:))))
       view.addGestureRecognizer(pan); view.addGestureRecognizer(pinch)
+      if inAR {
+        let twist = UIRotationGestureRecognizer(
+          target: c, action: #selector(Coordinator.handleRotation(_:)))
+        twist.delegate = c
+        view.addGestureRecognizer(twist)
+      }
       c.arView = view
       c.updateSub = view.scene.subscribe(to: SceneEvents.Update.self) { [weak c, weak view] ev in
         guard let c else { return }
         let dt = min(max(ev.deltaTime, 0), 0.1)
+        if let ar = c.ar {
+          ar.step()
+          c.session?.step(dt: dt)
+          return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         let vh = Double(view?.bounds.height ?? 600)
         _ = c.orbitKeyboard.step(dt: dt, orbit: &c.orbit, viewHeight: vh, now: now)
@@ -308,6 +366,12 @@
       return view
     }
 
+    static func dismantleUIView(_ view: ARView, coordinator: Coordinator) {
+      coordinator.updateSub?.cancel()
+      coordinator.ar?.stop()
+      coordinator.ar = nil
+    }
+
     func updateUIView(_ view: ARView, context: Context) {
       let c = context.coordinator
       c.session = runtimeSession
@@ -316,6 +380,17 @@
       guard c.pivot.children.first !== entity else { return }
       c.pivot.children.removeAll()
       c.pivot.addChild(entity)
+      if inAR {
+        c.ar?.stop()
+        c.pivot.transform = .identity
+        let box = entity.visualBounds(relativeTo: c.pivot)
+        let ar = XRArPlacementController(
+          arView: view, root: c.pivot, center: box.center, halfExtents: box.extents / 2)
+        ar.onStatus = onARStatus
+        c.ar = ar
+        ar.start()
+        return
+      }
       c.orbit = XROrbitCameraState()
       c.orbit.apply(XRCameraOptions(cameraControls: true, autoRotate: true, autoRotateDelay: 1.5))
       c.orbit.setBounds(center: sceneBounds.center, radius: sceneBounds.radius)

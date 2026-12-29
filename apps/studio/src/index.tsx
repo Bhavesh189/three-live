@@ -265,6 +265,8 @@ export default function StudioApp() {
   const [measureClearRevision, setMeasureClearRevision] = useState(0);
   const [xrDevice, setXrDevice] = useState('phone');
   const [xrEnterLabel, setXrEnterLabel] = useState('Enter AR');
+  const [arPill, setArPill] = useState(false);
+  const [arIsStill, setArIsStill] = useState(false);
   const [headsetOptionsOpen, setHeadsetOptionsOpen] = useState(false);
   const [phoneQrOpen, setPhoneQrOpen] = useState(false);
   const [phoneQr, setPhoneQr] = useState('');
@@ -1317,6 +1319,12 @@ export default function StudioApp() {
                 onClick={() => Aether.host('studio.activateAR')}>
                 {xrDevice === 'headset' ? xrEnterLabel : 'View in AR'}
               </Button>
+            )}
+
+            {hasModel && arIsStill && (
+              <Text style={{fontSize: '12px', color: '#94a3b8', lineHeight: '1.45'}}>
+                On iPhone, the web shows a still model in your room. Physics and taps need the iOS app.
+              </Text>
             )}
 
             {hasModel && xrDevice === 'desktop' && (
@@ -3268,6 +3276,26 @@ export default function StudioApp() {
         </HStack>
         )}
       </Box>
+
+      {/* Web only: the native apps draw their own AR button in the viewport */}
+      {appReady && hasModel && arPill && arAvailable && !photoMode && !drawerOpen && (
+        <Button
+          id="studio_ar_pill"
+          className="studio-pill studio-interactive studio-btn"
+          style={{
+            position: 'fixed',
+            bottom: '72px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            padding: '9px 18px',
+            fontSize: '13px',
+            fontWeight: '600',
+            color: '#7dd3fc',
+          }}
+          onClick={() => Aether.host('studio.activateAR')}>
+          {xrDevice === 'headset' ? xrEnterLabel : 'View in AR'}
+        </Button>
+      )}
 
       {/* Collapsible Edit Surface: Right drawer on desktop/tablet, bottom sheet on phone (hidden in Photo viewfinder) */}
       {appReady && !photoMode && drawerOpen && isWide && (

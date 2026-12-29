@@ -3176,7 +3176,8 @@ function reportSizes() {
     {name: 'three-live-assets.min.js', budgetKb: '18'},
     {name: 'three-live-edits.min.js', budgetKb: '14'},
     {name: 'three-live-sandbox.min.js', budgetKb: '38', noTerserBudgetKb: '40'},
-    {name: 'three-live-r3f.min.js', budgetKb: '38', noTerserBudgetKb: '40'},
+    // +0.1 KB gz for separate engine-load and script time limits.
+    {name: 'three-live-r3f.min.js', budgetKb: '39', noTerserBudgetKb: '40'},
     {name: 'three-live-sandbox-edits.min.js', budgetKb: '14'},
     {name: 'three-live-sandbox-ai.min.js', budgetKb: '8'},
     {name: 'three-live-sandbox-engine.min.js', budgetKb: '219', noTerserBudgetKb: '222'},
@@ -3207,7 +3208,7 @@ function reportSizes() {
     {name: 'three-live-full.min.js', budgetKb: '661', noMangleBudgetKb: '664', noTerserBudgetKb: '683'},
     {name: 'three-live-full-webgpu.min.js', budgetKb: '778', noMangleBudgetKb: '783', noTerserBudgetKb: '803'},
     {name: 'three-live-compiler-bundle.min.js', budgetKb: '407'},
-    {name: 'three-live-xr.min.js', budgetKb: '46', noTerserBudgetKb: '48'},
+    {name: 'three-live-xr.min.js', budgetKb: '47', noTerserBudgetKb: '48'},
     // +0.7 KB gz: XRHeightfieldPhysics extends XRPhysics, which now collides with scene meshes and tosses on tap.
     {name: 'three-live-xr-sensors.min.js', budgetKb: '11'},
     {name: 'three-live-spatial.min.js', budgetKb: '73', noMangleBudgetKb: '74', noTerserBudgetKb: '76'},

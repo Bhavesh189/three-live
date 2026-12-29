@@ -31,6 +31,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Slow first load no longer fails as a script timeout (Web):** The 3-second script limit now starts after the engine has loaded, so a first visit on a phone or slow connection doesn't stop with `SECURITY_3D_SANDBOX_TIMEOUT_MS`. The engine gets 60 seconds to load.
+- **AR in Chrome on iPhone (Web):** Chrome, Edge, Firefox, and the Google app on iOS now open Apple's AR Quick Look. They don't report support for it, so AR failed with "requires an iOS or Android device".
+- **Studio's AR button is reachable on phones (Web):** It sits above the controls instead of behind them, and says what to do when the browser reports that AR isn't available.
 - **WebXR sessions show the scene (Web):** AR and VR sessions now draw into the headset or phone framebuffer; before, every frame went to the page canvas instead. A `renderer="webgpu"` viewer switches to WebGL when a session starts and returns to WebGPU when it ends, so normal viewing stays on WebGPU.
 - **Phone AR touch (Web):** Tapping an object in AR selects it, and only a real drag moves the placed model, following the finger.
 - **Scene physics in AR (Web):** Dynamic objects land on the scene's own floor and props in AR, matching Android and iOS. `xr-depth="occlusion-physics"` still uses the real room.

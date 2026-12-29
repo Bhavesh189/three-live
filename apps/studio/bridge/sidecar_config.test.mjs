@@ -942,7 +942,7 @@ test('sidecar and Studio hosts support exposure="auto" and adaptive exposure bou
   }
 
   const tsxSrc = fs.readFileSync(path.join(path.dirname(WEB_HOST_PATH), '..', 'index.tsx'), 'utf8');
-  for (const token of ['exposure={viewExposureAttr}', 'exposureMin={viewExposureMin}', 'exposureMax={viewExposureMax}', 'exposureSpeed={viewExposureSpeed}', 'studio_exposure_auto_btn']) {
+  for (const token of ['exposure={viewExposureAttr}', 'exposureMin={viewExposureMin}', 'exposureMax={viewExposureMax}', 'exposureSpeed={viewExposureSpeed}', "key: 'exposureAuto'"]) {
     assert.ok(tsxSrc.includes(token), `index.tsx must include ${token}`);
   }
   for (const hostPath of [ANDROID_HOST_PATH, IOS_HOST_PATH]) {

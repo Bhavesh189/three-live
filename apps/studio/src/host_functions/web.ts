@@ -6801,6 +6801,8 @@ export default {
 
   'studio.onSceneLoaded': {
     run: ({args}) => {
+      // Full-screen app: there is no page to scroll, so every one-finger drag orbits.
+      viewportElement()?.setAttribute?.('touch-action', 'none');
       const ev = args || {};
       applySceneThreeLiveDefaultsIfNeeded(viewportElement(), ev.threeLiveJson);
       applyViewerAttrs(lastViewerConfig, null, true);

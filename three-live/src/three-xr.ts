@@ -411,7 +411,7 @@ export class WebXRSessionManager {
       ) {
         const root = document.createElement('div');
         root.style.cssText =
-          'position:fixed;inset:0;pointer-events:none;background:transparent!important;z-index:2147483647;font-family:system-ui,sans-serif;user-select:none';
+          'position:fixed;inset:0;touch-action:none;background:transparent!important;z-index:2147483647;font-family:system-ui,sans-serif;user-select:none';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = '✕ Exit AR';
@@ -526,6 +526,8 @@ export class WebXRSessionManager {
     let yaw = 0;
     let dragging = false;
     let touchStart: [number, number] | null = null;
+    /** The current touch dragged, pinched, or twisted the model, so it is not a tap. */
+    let gestured = false;
     let lastDist: number | null = null;
     let lastAng: number | null = null;
     let lastTime = 0;
@@ -577,7 +579,10 @@ export class WebXRSessionManager {
       cleanup();
       opts.onExit?.();
     });
-    session.addEventListener('select', () => {
+    session.addEventListener('select', (e?: Event) => {
+      // Keep the tap that places the model, and the end of a gesture, from selecting.
+      if (!this.placed || gestured) e?.stopImmediatePropagation?.();
+      gestured = false;
       if (!this.placed) {
         const a = hitPos || previewPos;
         placedPos = [a[0], a[1], a[2]];
@@ -675,8 +680,12 @@ export class WebXRSessionManager {
           );
         const onStart = (e: TouchEvent) => {
           if (!this.s) return;
-          if (e.touches.length === 1) touchStart = [e.touches[0].clientX, e.touches[0].clientY];
-          else if (e.touches.length >= 2) {
+          if (e.touches.length === 1) {
+            touchStart = [e.touches[0].clientX, e.touches[0].clientY];
+            gestured = false;
+          } else if (e.touches.length >= 2) {
+            gestured = true;
+            touchStart = null;
             dragging = false;
             lastDist = tDist(e);
             lastAng = tAng(e);
@@ -693,6 +702,7 @@ export class WebXRSessionManager {
               Math.hypot(t.clientX - touchStart[0], t.clientY - touchStart[1]) > 12
             ) {
               dragging = true;
+              gestured = true;
             }
             return;
           }

@@ -439,7 +439,7 @@ async function runXRTests() {
     let baseLayerAssigned: any = null;
     let requestAttempts = 0;
     let capturedXRCallback: ((time: number, frame: any) => void) | null = null;
-    let selectListener: (() => void) | null = null;
+    let selectListener: ((e?: any) => void) | null = null;
     let renderedViewport: [number, number, number, number] | undefined;
     let renderedMatrix: Float32Array | null = null;
     let xrSessionEnded = false;
@@ -617,7 +617,12 @@ async function runXRTests() {
       'WebXRSessionManager passes full camera XRWebGLLayer viewport and auto-scales oversized scenes (~0.30m tabletop radius)',
     );
 
-    selectListener!();
+    let placingTapStopped = false;
+    selectListener!({stopImmediatePropagation: () => (placingTapStopped = true)});
+    assert(placingTapStopped, 'the tap that places the model does not also select');
+    let laterTapStopped = false;
+    selectListener!({stopImmediatePropagation: () => (laterTapStopped = true)});
+    assert(!laterTapStopped, 'later taps reach the scene');
     assert(
       placedTriggered && mgr.hasPlacedModel(),
       'WebXRSessionManager locks placement matrix on select tap',

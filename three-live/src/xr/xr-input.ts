@@ -496,12 +496,14 @@ export class XRInputManager {
   }
 
   /**
-   * Handles a tap on a phone screen in AR. Its input source has no gamepad and
-   * exists only while the finger is down, so `processXRFrame` cannot see it.
+   * Handles a tap on a phone screen in AR. Chrome on Android gives touches a
+   * gamepad whose button 0 is an unused placeholder, so `processXRFrame` never
+   * sees them as pressed.
    */
   public handleScreenSelect(viewer: any, event: any, refSpace: any): void {
     const src = event?.inputSource;
-    if (src?.targetRayMode !== 'screen' || src.gamepad?.buttons?.length) return;
+    // `isPinching.screen`: `processXRFrame` already handled this press.
+    if (src?.targetRayMode !== 'screen' || this.isPinching.screen) return;
     const m = event.frame?.getPose?.(src.targetRaySpace, refSpace)?.transform?.matrix;
     if (!m) return;
     const len = Math.hypot(m[8], m[9], m[10]) || 1;

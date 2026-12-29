@@ -336,7 +336,11 @@
       let modelAnchor = AnchorEntity(world: .zero); modelAnchor.addChild(c.pivot)
       if !inAR { view.scene.addAnchor(camAnchor) }
       view.scene.addAnchor(modelAnchor)
-      let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.handlePan(_:)))
+      let onPan = #selector(Coordinator.handlePan(_:))
+      let pan: UIPanGestureRecognizer =
+        inAR
+        ? XRArDragGestureRecognizer(target: c, action: onPan)
+        : UIPanGestureRecognizer(target: c, action: onPan)
       let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.handlePinch(_:)))
       pan.maximumNumberOfTouches = 2; pan.delegate = c; pinch.delegate = c
       view.addGestureRecognizer(UITapGestureRecognizer(target: c, action: #selector(Coordinator.handleTap(_:))))

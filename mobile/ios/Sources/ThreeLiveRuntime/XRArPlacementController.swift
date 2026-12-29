@@ -16,6 +16,22 @@
   import ARKit
   import RealityKit
   import UIKit
+  import UIKit.UIGestureRecognizerSubclass
+
+  /// One-finger drag for `XRArPlacementController.handlePan(_:at:)`. A second finger ends it until
+  /// every finger lifts, so pinching or twisting never moves the model (matches Android).
+  @available(iOS 15.0, *)
+  @MainActor
+  public final class XRArDragGestureRecognizer: UIPanGestureRecognizer {
+    public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+      super.touchesBegan(touches, with: event)
+      let down = (event.touches(for: self) ?? touches).filter {
+        $0.phase != .ended && $0.phase != .cancelled
+      }
+      guard down.count > 1 else { return }
+      state = state == .began || state == .changed ? .cancelled : .failed
+    }
+  }
 
   /// Runs an `ARView` in the real room: live camera, surface detection, tap to place, drag to move,
   /// pinch to scale, twist to turn, and lighting estimated from the camera.
@@ -117,7 +133,8 @@
       return true
     }
 
-    /// Drags the placed model along real surfaces.
+    /// Drags the placed model along real surfaces. Use with `XRArDragGestureRecognizer`; a plain pan
+    /// also follows two fingers, which would move the model during a pinch or twist.
     @discardableResult
     public func handlePan(_ state: UIGestureRecognizer.State, at point: CGPoint) -> Bool {
       guard placement.placed else { return true }

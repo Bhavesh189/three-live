@@ -46,8 +46,6 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
 
-  kotlinOptions { jvmTarget = "17" }
-
   buildFeatures { compose = true }
 
   composeOptions { kotlinCompilerExtensionVersion = "1.5.8" }
@@ -56,6 +54,12 @@ android {
 
   // Reuse the repository's single-source-of-truth preset scripts directly as APK assets.
   sourceSets["main"].assets.srcDir(file("../../../examples/scenes"))
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+  compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+  }
 }
 
 dependencies {

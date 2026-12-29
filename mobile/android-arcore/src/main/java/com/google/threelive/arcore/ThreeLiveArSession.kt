@@ -35,6 +35,7 @@ import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.CameraNotAvailableException
 import com.google.ar.core.exceptions.NotYetAvailableException
+import com.google.ar.core.exceptions.UnavailableDeviceNotCompatibleException
 import com.google.threelive.filament.FilamentArBackground
 import com.google.threelive.filament.FilamentArTracker
 import com.google.threelive.filament.ThreeLiveFilamentRenderer
@@ -298,10 +299,29 @@ private constructor(
     private const val MIN_SDK = 27
     private const val DRAG_SLOP_DP = 10f
 
-    /** Whether to offer AR on this phone. ARCore may answer "unknown" at first, so ask again. */
+    /**
+     * Whether to offer AR on this phone. Also `true` while ARCore is still finding out, which can
+     * take a moment when Google Play Services for AR is missing: [start] then settles it, and
+     * offers to install it. Call [checkSupport] when the screen opens to know sooner.
+     */
     fun isSupported(context: Context): Boolean =
       Build.VERSION.SDK_INT >= MIN_SDK &&
-        ArCoreApk.getInstance().checkAvailability(context).isSupported
+        mayWork(ArCoreApk.getInstance().checkAvailability(context))
+
+    /** Finds out whether this phone can run AR. [onResult] runs on the main thread. */
+    fun checkSupport(context: Context, onResult: (Boolean) -> Unit = {}) {
+      val main = Handler(Looper.getMainLooper())
+      if (Build.VERSION.SDK_INT < MIN_SDK) {
+        main.post { onResult(false) }
+        return
+      }
+      ArCoreApk.getInstance().checkAvailabilityAsync(context.applicationContext) {
+        main.post { onResult(mayWork(it)) }
+      }
+    }
+
+    internal fun mayWork(availability: ArCoreApk.Availability): Boolean =
+      availability.isSupported || availability.isTransient
 
     /**
      * Starts AR.
@@ -309,6 +329,7 @@ private constructor(
      * @return the session, or `null` when Google Play Services for AR is being installed first; try
      *   again when the activity resumes.
      * @throws SecurityException without the `CAMERA` permission
+     * @throws UnsupportedOperationException when this phone turns out not to support AR
      */
     fun start(
       activity: Activity,
@@ -322,12 +343,13 @@ private constructor(
       ) {
         throw SecurityException("AR needs the camera permission.")
       }
-      if (
-        ArCoreApk.getInstance().requestInstall(activity, true) ==
-          ArCoreApk.InstallStatus.INSTALL_REQUESTED
-      ) {
-        return null
-      }
+      val install =
+        try {
+          ArCoreApk.getInstance().requestInstall(activity, true)
+        } catch (e: UnavailableDeviceNotCompatibleException) {
+          throw UnsupportedOperationException("This phone does not support AR.", e)
+        }
+      if (install == ArCoreApk.InstallStatus.INSTALL_REQUESTED) return null
       val session = Session(activity)
       try {
         session.configure(

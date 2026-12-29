@@ -147,6 +147,14 @@ private fun QuickstartScreen(
     activity.arSession = null
     arStatus = null
   }
+  // Phones without ARCore tracking support can still try Scene Viewer.
+  fun openSceneViewer() {
+    val bytes = lastGlbBytes ?: return
+    val title = presets.getOrNull(selectedIndex)?.name ?: "Three-Live Scene"
+    val launched = runCatching { SceneViewerHelper.presentAR(context, bytes, title) }
+    if (launched.getOrDefault(false) != true) errorText = "AR is not available on this phone."
+  }
+  LaunchedEffect(Unit) { ThreeLiveArSession.checkSupport(context) }
   fun startAr() {
     errorText = null
     try {
@@ -165,9 +173,13 @@ private fun QuickstartScreen(
             }
           },
         )
-      if (activity.arSession != null && arStatus == null) {
+      if (activity.arSession == null) {
+        errorText = "Once Google Play Services for AR is installed, tap View in AR again."
+      } else if (arStatus == null) {
         arStatus = ThreeLiveArSession.Status.SEARCHING
       }
+    } catch (e: UnsupportedOperationException) {
+      openSceneViewer()
     } catch (e: Exception) {
       errorText = "AR could not start: ${e.localizedMessage ?: e.javaClass.simpleName}"
     }
@@ -288,13 +300,7 @@ private fun QuickstartScreen(
           onClick = {
             when {
               arStatus != null -> stopAr()
-              !ThreeLiveArSession.isSupported(context) -> {
-                // Phones without ARCore tracking support can still try Scene Viewer.
-                val bytes = lastGlbBytes ?: return@Button
-                val title = presets.getOrNull(selectedIndex)?.name ?: "Three-Live Scene"
-                val launched = runCatching { SceneViewerHelper.presentAR(context, bytes, title) }
-                if (launched.getOrDefault(false) != true) errorText = "AR is not available on this phone."
-              }
+              !ThreeLiveArSession.isSupported(context) -> openSceneViewer()
               context.checkSelfPermission(Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED -> startAr()
               else -> cameraPermission.launch(Manifest.permission.CAMERA)

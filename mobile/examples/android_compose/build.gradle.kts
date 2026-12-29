@@ -62,6 +62,7 @@ dependencies {
   // Three-Live Mobile Compiler library + the optional Filament renderer module
   implementation(project(":mobile:android"))
   implementation(project(":mobile:android-filament"))
+  implementation(project(":mobile:android-arcore"))
 
   // AndroidX & Jetpack Compose
   implementation("androidx.core:core-ktx:1.12.0")

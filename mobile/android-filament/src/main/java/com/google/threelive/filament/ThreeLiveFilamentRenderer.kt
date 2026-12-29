@@ -376,6 +376,7 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
           viewportWidth = width.coerceAtLeast(1)
           viewportHeight = height.coerceAtLeast(1)
           filamentView.viewport = Viewport(0, 0, viewportWidth, viewportHeight)
+          arTracker?.onArViewport(viewportWidth, viewportHeight)
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -1530,6 +1531,7 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
 
   override fun dispose() {
     if (disposed) return
+    stopAr()
     disposed = true
     orbitKeyboard.clearKeys()
     choreographer.removeFrameCallback(frameCallback)
@@ -1931,6 +1933,49 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
     return -1
   }
 
+  // ---- AR ----
+
+  private var arTracker: FilamentArTracker? = null
+  private var arBackground: FilamentArBackground? = null
+  private val arModelMatrix = FloatArray(16)
+
+  /** Whether an AR session is drawing the camera behind the scene. */
+  val isArActive: Boolean
+    get() = arTracker != null
+
+  /**
+   * Hands the camera, the model's placement, and touches to [tracker], and draws the camera feed it
+   * sends to the returned [FilamentArBackground]. Call [stopAr] to return to orbit viewing.
+   */
+  fun startAr(tracker: FilamentArTracker): FilamentArBackground {
+    check(!disposed) { "Renderer is disposed" }
+    stopAr()
+    val bytes = appContext.assets.open(FilamentArBackground.ASSET).use { it.readBytes() }
+    val payload =
+      ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).apply {
+        put(bytes)
+        rewind()
+      }
+    val background = FilamentArBackground(engine, scene, payload)
+    arBackground = background
+    arTracker = tracker
+    scene.skybox = null
+    tracker.onArViewport(viewportWidth, viewportHeight)
+    return background
+  }
+
+  /** Ends AR and restores the orbit camera, the backdrop, and the model's own position. */
+  fun stopAr() {
+    if (arTracker == null) return
+    arTracker = null
+    arBackground?.destroy()
+    arBackground = null
+    scene.skybox = daylightSkybox
+  }
+
+  /** The loaded model's box as center x, y, z then half-size x, y, z, or `null` with no model. */
+  fun modelBounds(): FloatArray? = asset?.boundingBox?.let { it.center + it.halfExtent }
+
   // ---- Frame loop ------------------------------------------------------------------------------
 
   private fun renderFrame(frameTimeNanos: Long) {
@@ -1984,6 +2029,22 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
       )
     } else {
       camera.setProjection(fovDeg, aspect, near, far, Camera.Fov.VERTICAL)
+    }
+    arTracker?.let { ar ->
+      val placed = ar.onArFrame(camera, near, far, arModelMatrix)
+      asset?.let { a ->
+        val ri = engine.transformManager.getInstance(a.root)
+        // Shrink to nothing until there is somewhere to put the model.
+        if (!placed) {
+          arModelMatrix.fill(0f)
+          arModelMatrix[0] = 1e-5f
+          arModelMatrix[5] = 1e-5f
+          arModelMatrix[10] = 1e-5f
+          arModelMatrix[13] = -1000f
+          arModelMatrix[15] = 1f
+        }
+        if (ri != 0) engine.transformManager.setTransform(ri, arModelMatrix)
+      }
     }
     camera.getModelMatrix(cameraWorld)
     if (shadowMapsMode != "off") {
@@ -3338,6 +3399,20 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
 
     override fun onTouch(v: View, event: MotionEvent): Boolean {
       if (disposed) return false
+      if (arTracker?.onArTouch(event) == true) {
+        // Drop any tap or long press in progress: the touch belongs to placement now.
+        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+        gestures.onTouchEvent(cancel)
+        cancel.recycle()
+        pointerDown = false
+        captured = false
+        return true
+      }
+      if (arTracker != null) {
+        // Taps still select, but nothing may orbit the camera the phone is holding.
+        gestures.onTouchEvent(event)
+        return true
+      }
       scale.onTouchEvent(event)
       gestures.onTouchEvent(event)
       when (event.actionMasked) {

@@ -1938,6 +1938,8 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
   private var arTracker: FilamentArTracker? = null
   private var arBackground: FilamentArBackground? = null
   private val arModelMatrix = FloatArray(16)
+  private var arLight: FilamentArLight? = null
+  private var arIndirectLight: IndirectLight? = null
 
   /** Whether an AR session is drawing the camera behind the scene. */
   val isArActive: Boolean
@@ -1964,13 +1966,54 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
     return background
   }
 
-  /** Ends AR and restores the orbit camera, the backdrop, and the model's own position. */
+  /**
+   * Lights the model like the room, from an AR system's estimate: the direction of and linear RGB
+   * intensity of the main light, and nine RGB spherical harmonics coefficients of the room's
+   * radiance. A few calls per second are enough; estimates are smoothed. Ignored outside AR and for
+   * scenes with a time of day, which bring their own light.
+   *
+   * Scenes with their own lights keep them, and take only the ambient light from the room.
+   */
+  fun setArLight(towardLight: FloatArray, intensity: FloatArray, ambientSh: FloatArray) {
+    if (disposed || arTracker == null || daylightController.evaluate() != null) return
+    val light = arLight ?: FilamentArLight().also { arLight = it }
+    if (!light.update(towardLight, intensity, ambientSh, AR_LIGHT_BLEND)) return
+    if (studioLightsEnabled(sceneIndex?.punctualLights?.any { it.intensity > 0f } == true, false)) {
+      val lm = engine.lightManager
+      val sun = lm.getInstance(sunEntity)
+      if (sun != 0) {
+        lm.setDirection(sun, light.direction[0], light.direction[1], light.direction[2])
+        lm.setColor(sun, light.color[0], light.color[1], light.color[2])
+        lm.setIntensity(sun, filamentLightIntensity("directional", light.intensity))
+      }
+      val fill = lm.getInstance(fillLightEntity)
+      if (fill != 0) lm.setIntensity(fill, 0f)
+    }
+    val next =
+      IndirectLight.Builder()
+        .reflections(studioCubemap)
+        .irradiance(3, light.irradiance)
+        .intensity(AMBIENT_LUX * light.ambientScale)
+        .build(engine)
+    scene.indirectLight = next
+    arIndirectLight?.let { engine.destroyIndirectLight(it) }
+    arIndirectLight = next
+  }
+
+  /** Ends AR and restores the orbit camera, the backdrop, the lights, and the model's position. */
   fun stopAr() {
     if (arTracker == null) return
     arTracker = null
     arBackground?.destroy()
     arBackground = null
     scene.skybox = daylightSkybox
+    arLight = null
+    arIndirectLight?.let {
+      applyActiveIndirectLight()
+      engine.destroyIndirectLight(it)
+      arIndirectLight = null
+      applyDaylight()
+    }
   }
 
   /** The loaded model's box as center x, y, z then half-size x, y, z, or `null` with no model. */
@@ -3855,6 +3898,9 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
     private const val SUN_LUX = 90_000f
     private const val FILL_LUX = 28_000f
     private const val AMBIENT_LUX = 38_400f
+
+    /** Share of each new room light estimate that is blended in. */
+    private const val AR_LIGHT_BLEND = 0.25f
     private const val STUDIO_METALLIC_SCALE = 0.38f
     private const val STUDIO_CUBEMAP_SIZE = 32
     private const val STUDIO_CUBEMAP_LEVELS = 6

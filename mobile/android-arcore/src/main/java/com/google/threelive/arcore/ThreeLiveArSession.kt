@@ -30,6 +30,7 @@ import com.google.ar.core.Config
 import com.google.ar.core.Coordinates2d
 import com.google.ar.core.Frame
 import com.google.ar.core.HitResult
+import com.google.ar.core.LightEstimate
 import com.google.ar.core.Plane
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
@@ -83,6 +84,7 @@ private constructor(
   private var rotation = -1
   private var uvsDirty = true
   private var lastTimestamp = 0L
+  private var lastLightTimestamp = 0L
   private val projection = FloatArray(16)
   private val projectionD = DoubleArray(16)
   private val cameraMatrix = FloatArray(16)
@@ -121,6 +123,7 @@ private constructor(
     if (frame.timestamp != 0L && frame.timestamp != lastTimestamp) {
       lastTimestamp = frame.timestamp
       showImage(frame)
+      matchRoomLight(frame)
     }
 
     val cam = frame.camera
@@ -263,6 +266,18 @@ private constructor(
         plane.isPoseInPolygon(hit.hitPose)
     }
 
+  private fun matchRoomLight(frame: Frame) {
+    if (frame.timestamp - lastLightTimestamp < LIGHT_INTERVAL_NS) return
+    val light = frame.lightEstimate
+    if (light.state != LightEstimate.State.VALID) return
+    lastLightTimestamp = frame.timestamp
+    renderer.setArLight(
+      light.environmentalHdrMainLightDirection,
+      light.environmentalHdrMainLightIntensity,
+      light.environmentalHdrAmbientSphericalHarmonics,
+    )
+  }
+
   private fun syncDisplay() {
     @Suppress("DEPRECATION")
     val now =
@@ -298,6 +313,7 @@ private constructor(
   companion object {
     private const val MIN_SDK = 27
     private const val DRAG_SLOP_DP = 10f
+    private const val LIGHT_INTERVAL_NS = 100_000_000L
 
     /**
      * Whether to offer AR on this phone. Also `true` while ARCore is still finding out, which can
@@ -326,6 +342,7 @@ private constructor(
     /**
      * Starts AR.
      *
+     * @param roomLight whether to light the model like the room (`xr-environment` on the web)
      * @return the session, or `null` when Google Play Services for AR is being installed first; try
      *   again when the activity resumes.
      * @throws SecurityException without the `CAMERA` permission
@@ -336,6 +353,7 @@ private constructor(
       renderer: ThreeLiveFilamentRenderer,
       listener: Listener,
       fixedScale: Boolean = false,
+      roomLight: Boolean = true,
     ): ThreeLiveArSession? {
       check(Build.VERSION.SDK_INT >= MIN_SDK) { "AR needs Android 8.1 or newer." }
       if (
@@ -358,6 +376,9 @@ private constructor(
             updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
             textureUpdateMode = Config.TextureUpdateMode.EXPOSE_HARDWARE_BUFFER
             focusMode = Config.FocusMode.AUTO
+            lightEstimationMode =
+              if (roomLight) Config.LightEstimationMode.ENVIRONMENTAL_HDR
+              else Config.LightEstimationMode.DISABLED
           }
         )
         val ar = ThreeLiveArSession(activity, renderer, session, listener, fixedScale)

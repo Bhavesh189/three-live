@@ -2085,11 +2085,22 @@ object XRLiveSceneCoreHelper {
   // ---------------------------------------------------------------------------------------------
 
   private fun parseNodeTraitsLegacy(json: String): List<XRLiveNodeTraits> {
-    val nodesStart = json.indexOf("\"nodes\"")
-    if (nodesStart < 0) return emptyList()
-    val arrayOpen = json.indexOf('[', nodesStart)
-    if (arrayOpen < 0) return emptyList()
-    val arrayContent = extractBalancedBlock(json, arrayOpen, '[', ']') ?: return emptyList()
+    // `"nodes"` also appears under `scenes` as an array of indices; the node
+    // definitions are the occurrence whose array holds objects.
+    var arrayContent: String? = null
+    var searchFrom = 0
+    while (arrayContent == null) {
+      val nodesStart = json.indexOf("\"nodes\"", searchFrom)
+      if (nodesStart < 0) return emptyList()
+      val arrayOpen = json.indexOf('[', nodesStart)
+      if (arrayOpen < 0) return emptyList()
+      val block = extractBalancedBlock(json, arrayOpen, '[', ']') ?: return emptyList()
+      if (block.drop(1).trimStart().startsWith("{")) {
+        arrayContent = block
+      } else {
+        searchFrom = arrayOpen + 1
+      }
+    }
 
     val results = mutableListOf<XRLiveNodeTraits>()
     var cursor = 0
@@ -2131,6 +2142,7 @@ object XRLiveSceneCoreHelper {
             ?: extractJsonStringField(xrBlock, "planeType")?.lowercase()
         val follow = extractJsonStringField(xrBlock, "follow")
         val physics = extractJsonStringField(xrBlock, "physics")
+        val pointerEvents = extractJsonStringField(xrBlock, "pointerEvents")
 
         results.add(
           XRLiveNodeTraits(
@@ -2142,6 +2154,7 @@ object XRLiveSceneCoreHelper {
             anchor = anchor,
             follow = follow,
             physics = physics,
+            pointerEvents = pointerEvents,
           )
         )
       }

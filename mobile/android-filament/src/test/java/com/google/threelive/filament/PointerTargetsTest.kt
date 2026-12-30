@@ -67,6 +67,32 @@ class PointerTargetsTest {
   }
 
   @Test
+  fun deeplyNestedExtrasStillHonorPointerEventsNone() {
+    // Valid JSON, but nested past MiniJson's depth cap, so trait parsing
+    // takes the legacy scanner. The pane must stay unpickable either way.
+    var pad = "{\"leaf\": 1}"
+    repeat(70) { pad = "{\"a\": $pad}" }
+    val t =
+      PointerTargets(
+        XRLiveSceneCoreHelper.parseNodeTraitsFromGltfJson(
+          """{"scenes": [{"nodes": [0, 1]}], "nodes": [
+            {"name": "Pane", "extras": {"xr": {"pointerEvents": "none"}, "pad": $pad}},
+            {"name": "Ball", "extras": {"xr": {"physics": "dynamic"}}}
+          ]}"""
+        )
+      )
+    assertFalse(t.accepts(0))
+    assertTrue(t.accepts(1))
+  }
+
+  @Test
+  fun failedTraitExtractionBlocksEveryNode() {
+    val t = PointerTargets(emptyList(), blockAll = true)
+    assertFalse(t.accepts(0))
+    assertNull(t.nearest(mapOf(10 to 0)) { _, _, _ -> 1.0 })
+  }
+
+  @Test
   fun nothingBehindThePaneIsAMiss() {
     val t = targets("""{"pointerEvents": "none"}""")
     assertNull(t.nearest(mapOf(10 to 0)) { _, _, _ -> 1.0 })

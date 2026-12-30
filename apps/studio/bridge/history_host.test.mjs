@@ -1291,8 +1291,8 @@ test('Studio Project tab & Zero-State UX: closeProject, deduplicated exports, de
   assert.ok(indexSrc.includes('studio-dock-shifted'), 'index.tsx must shift #studio_dock when drawerOpen && isWide');
   assert.match(
     indexSrc,
-    /\{appReady && !photoMode && hasModel && \(\s*<HStack\s+id="studio_dock"/,
-    'index.tsx must hide #studio_dock until hasModel is true',
+    /\{appReady && !photoMode && hasModel && arStatus === 'off' && \(\s*<HStack\s+id="studio_dock"/,
+    'index.tsx must hide #studio_dock until hasModel is true, and in live AR',
   );
   assert.ok(
     indexSrc.includes('{appReady && !photoMode && drawerOpen && isWide && ('),

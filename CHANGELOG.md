@@ -32,6 +32,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Slow first load no longer fails as a script timeout (Web):** The 3-second script limit now starts after the engine has loaded, so a first visit on a phone or slow connection doesn't stop with `SECURITY_3D_SANDBOX_TIMEOUT_MS`. The engine gets 60 seconds to load.
+- **AR in Chrome on iPhone (Web):** Chrome, Edge, Firefox, and the Google app on iOS now open Apple's AR Quick Look. They don't report support for it, so AR failed with "requires an iOS or Android device".
+- **Taps in AR on Android (Web):** Tapping an object in AR now selects it. Chrome sends screen taps with placeholder gamepad buttons, and they were ignored. Placing the model and finishing a drag, pinch, or twist no longer count as taps.
+- **Studio panels update on phones:** The XR tab was blank on phones, and the exposure Auto and View code buttons didn't change. The desktop and phone panels shared element ids, so only the desktop copy updated.
+- **Vertical drags orbit in Studio (Web):** On touch screens they were treated as page scrolling.
+- **Studio's AR button is reachable on phones (Web):** It sits above the controls instead of behind them, and says what to do when the browser reports that AR isn't available.
 - **Room preview (Studio):** "Show in a room" no longer leaves the thin edges of door and window openings standing as dark posts.
 - **Leaving AR (Web):** the 3D view comes back when an AR or VR session ends on a `renderer="webgpu"` viewer; before, it stayed blank until the page was reloaded.
 - **WebXR sessions show the scene (Web):** AR and VR sessions now draw into the headset or phone framebuffer; before, every frame went to the page canvas instead. A `renderer="webgpu"` viewer switches to WebGL when a session starts and returns to WebGPU when it ends, so normal viewing stays on WebGPU.

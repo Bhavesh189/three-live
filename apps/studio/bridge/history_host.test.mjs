@@ -1797,7 +1797,6 @@ test('Studio Create tile, 3-mode Create/Replace dialog, unified SCENE card, Scen
     'studio_create_tile',
     'studio_scene_card',
     'studio_replace_scene_btn',
-    'studio_view_js_btn',
     'studio_create_modal',
     'studio_create_tab_open',
     'studio_create_tab_paste',
@@ -3014,4 +3013,27 @@ test('XR tab: one main button per device, and no controls that do nothing', () =
   assert.ok(headset.test('Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/37.0'));
   assert.ok(!headset.test('Mozilla/5.0 (Linux; Android 16; Pixel 9a) Chrome/143.0 Mobile Safari/537.36'));
   assert.ok(!headset.test('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Safari/604.1'));
+});
+
+test('phone AR: Studio draws one AR button clear of the dock, and explains when the browser has no AR', () => {
+  const css = fs.readFileSync(path.join(STUDIO_ROOT, 'src', 'styles', 'global.web.css'), 'utf8');
+  assert.match(css, /\.studio-viewport \{\s*--ar-button-display: none;/, 'the built-in button sits under the dock');
+  const tsx = fs.readFileSync(path.join(STUDIO_ROOT, 'src', 'index.tsx'), 'utf8');
+  assert.match(tsx, /arPill && arAvailable && !photoMode && !drawerOpen/);
+  const web = fs.readFileSync(WEB_HOST_PATH, 'utf8');
+  assert.match(web, /isSessionSupported\('immersive-ar'\)/);
+  assert.match(web, /Google Play Services for AR/);
+});
+
+test('phone sheet: nothing that changes shares an id with the desktop drawer', () => {
+  const tsx = fs.readFileSync(path.join(STUDIO_ROOT, 'src', 'index.tsx'), 'utf8');
+  const start = tsx.indexOf('const renderDrawer = (isMobile) => (');
+  const drawer = tsx.slice(start, tsx.indexOf('\n  return (', start));
+  const ids = [...drawer.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  // Always shown, and never restyled by state. Check the built page before adding to this list:
+  // the phone's copy must have no `ae-attr:<id>` binding.
+  const fixed = ['studio_prompt_input', 'studio_scene_card', 'studio_replace_scene_btn', 'studio_close_project_btn'];
+  assert.deepEqual(ids.filter((id) => !fixed.includes(id)), []);
+  const web = fs.readFileSync(WEB_HOST_PATH, 'utf8');
+  assert.match(web, /setAttribute\?\.\('touch-action', 'none'\)/, 'vertical drags orbit instead of scrolling');
 });

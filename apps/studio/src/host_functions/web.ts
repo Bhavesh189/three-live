@@ -970,6 +970,15 @@ async function buildShareUrl(base) {
   return {url: base + '#s=' + (await encodeSceneParam(code)), isDemo: false};
 }
 
+/** Whether this browser can start a live AR session, which runs scripts and physics. */
+async function browserHasLiveAr() {
+  try {
+    return Boolean(await navigator.xr.isSessionSupported('immersive-ar'));
+  } catch {
+    return false;
+  }
+}
+
 function shareBaseUrl() {
   const origin = window.location && window.location.origin;
   return origin && origin !== 'null' ? origin + window.location.pathname : PUBLIC_STUDIO_URL;
@@ -2032,14 +2041,14 @@ function batch(fn) {
   }
 }
 
-function showToast(msg) {
+function showToast(msg, durationMs = 3600) {
   write('toastMessage', String(msg || ''));
   if (toastTimer) clearTimeout(toastTimer);
   if (msg) {
     toastTimer = setTimeout(() => {
       write('toastMessage', '');
       toastTimer = null;
-    }, 3600);
+    }, durationMs);
   }
 }
 
@@ -5783,6 +5792,8 @@ export default {
         write('editSpeedMode', loadPref('editSpeedMode', 'auto'));
         write('arAvailable', isMobileUa);
         write('xrDevice', isHeadsetUa ? 'headset' : isMobileUa ? 'phone' : 'desktop');
+        write('arPill', true);
+        write('arIsStill', /iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
         write('solarDate', localIsoDate());
         write('solarTz', localTzOffsetHours());
         write('timeOfDayLabel', formatHour(read('timeOfDay', DEFAULT_TIME_OF_DAY)));
@@ -6790,6 +6801,8 @@ export default {
 
   'studio.onSceneLoaded': {
     run: ({args}) => {
+      // Full-screen app: there is no page to scroll, so every one-finger drag orbits.
+      viewportElement()?.setAttribute?.('touch-action', 'none');
       const ev = args || {};
       applySceneThreeLiveDefaultsIfNeeded(viewportElement(), ev.threeLiveJson);
       applyViewerAttrs(lastViewerConfig, null, true);
@@ -8181,6 +8194,16 @@ export default {
       if (!tl || typeof tl.activateAR !== 'function') {
         showToast('AR is unavailable on this device');
         return;
+      }
+      if (/Android/i.test(navigator.userAgent || '') && !(await browserHasLiveAr())) {
+        // Scene Viewer can still open a hosted .glb, but not a scene that runs in this tab.
+        if (!/^https?:/i.test(String(read('modelUrl', '')))) {
+          showToast(
+            'This browser says AR is not available. Install or update Google Play Services for AR, then reload in Chrome. Work profiles may block it.',
+            9000,
+          );
+          return;
+        }
       }
       try {
         tl.setAttribute('ar', '');

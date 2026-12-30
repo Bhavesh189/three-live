@@ -265,6 +265,8 @@ export default function StudioApp() {
   const [measureClearRevision, setMeasureClearRevision] = useState(0);
   const [xrDevice, setXrDevice] = useState('phone');
   const [xrEnterLabel, setXrEnterLabel] = useState('Enter AR');
+  const [arPill, setArPill] = useState(false);
+  const [arIsStill, setArIsStill] = useState(false);
   const [headsetOptionsOpen, setHeadsetOptionsOpen] = useState(false);
   const [phoneQrOpen, setPhoneQrOpen] = useState(false);
   const [phoneQr, setPhoneQr] = useState('');
@@ -545,6 +547,8 @@ export default function StudioApp() {
     }
   };
 
+  // Rendered twice (desktop drawer and phone sheet). Don't give an `id` to anything that changes:
+  // updates go to the first element with that id, so the phone's copy would never change.
   const renderDrawer = (isMobile) => (
     <VStack style={{flex: 1, minHeight: 0, width: '100%', boxSizing: 'border-box'}}>
       {/* Drawer Header: status bar + 4-tab recessed segmented nav */}
@@ -1216,7 +1220,6 @@ export default function StudioApp() {
                   <Text style={{fontSize: '12px', fontWeight: '500', color: '#cbd5e1'}}>Exposure</Text>
                   <HStack style={{gap: '6px', alignItems: 'center'}}>
                     <Button
-                      id="studio_exposure_auto_btn"
                       className="studio-btn"
                       style={viewExposureAuto ? SEG_MINI_ACTIVE : SEG_MINI_BASE}
                       onClick={() =>
@@ -1311,7 +1314,6 @@ export default function StudioApp() {
 
             {hasModel && xrDevice !== 'desktop' && arAvailable && (
               <Button
-                id="studio_xr_enter_btn"
                 className="studio-btn"
                 style={XR_PRIMARY_BTN}
                 onClick={() => Aether.host('studio.activateAR')}>
@@ -1319,10 +1321,15 @@ export default function StudioApp() {
               </Button>
             )}
 
+            {hasModel && arIsStill && (
+              <Text style={{fontSize: '12px', color: '#94a3b8', lineHeight: '1.45'}}>
+                On iPhone, the web shows a still model in your room. Physics and taps need the iOS app.
+              </Text>
+            )}
+
             {hasModel && xrDevice === 'desktop' && (
               <VStack style={{gap: '10px', width: '100%'}}>
                 <Button
-                  id="studio_xr_phone_btn"
                   className="studio-btn"
                   style={XR_PRIMARY_BTN}
                   aria-expanded={phoneQrOpen}
@@ -1330,7 +1337,7 @@ export default function StudioApp() {
                   {phoneQrOpen ? 'Hide code' : 'Open on your phone'}
                 </Button>
                 {phoneQrOpen && (
-                  <VStack id="studio_xr_qr" className="studio-card" style={{gap: '10px', width: '100%', alignItems: 'center'}}>
+                  <VStack className="studio-card" style={{gap: '10px', width: '100%', alignItems: 'center'}}>
                     {phoneQr && (
                       <Image
                         src={phoneQr}
@@ -1349,7 +1356,6 @@ export default function StudioApp() {
                 <HStack style={{justifyContent: 'space-between', alignItems: 'center', width: '100%'}}>
                   <Text style={{fontSize: '12px', fontWeight: '500', color: '#cbd5e1'}}>Show in a room</Text>
                   <Switch
-                    id="studio_xr_room_switch"
                     checked={roomPreview}
                     aria-label="Show in a room at real size"
                     onChange={(e) => Aether.host('studio.setRoomPreview', {on: Boolean(e.target.checked)})}
@@ -1469,7 +1475,6 @@ export default function StudioApp() {
                     </HStack>
                     {hasScriptSource && (
                       <Button
-                        id="studio_view_js_btn"
                         className="studio-btn"
                         style={CHIP_BTN_BASE}
                         onClick={() => Aether.host('studio.openScriptModal', {path: entryFile})}>
@@ -3269,6 +3274,26 @@ export default function StudioApp() {
         </HStack>
         )}
       </Box>
+
+      {/* Web only: the native apps draw their own AR button in the viewport */}
+      {appReady && hasModel && arPill && arAvailable && !photoMode && !drawerOpen && (
+        <Button
+          id="studio_ar_pill"
+          className="studio-pill studio-interactive studio-btn"
+          style={{
+            position: 'fixed',
+            bottom: '72px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            padding: '9px 18px',
+            fontSize: '13px',
+            fontWeight: '600',
+            color: '#7dd3fc',
+          }}
+          onClick={() => Aether.host('studio.activateAR')}>
+          {xrDevice === 'headset' ? xrEnterLabel : 'View in AR'}
+        </Button>
+      )}
 
       {/* Collapsible Edit Surface: Right drawer on desktop/tablet, bottom sheet on phone (hidden in Photo viewfinder) */}
       {appReady && !photoMode && drawerOpen && isWide && (

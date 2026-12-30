@@ -508,6 +508,40 @@ async function runXRLiveTests() {
     tapCtrl.simulator.active = true;
     xrEnginePlugin.onMeshSelect?.(tapViewer, {meshIndex: 2});
     assert(tapped.length === 1 && tapped[0] === a, 'Scene physics: element taps reach the tapped ball once');
+
+    // A real Android tap in AR: Chrome adds a gamepad whose button 0 is a placeholder.
+    tapCtrl.simulator.active = false;
+    tapped.length = 0;
+    const target = {
+      name: 'Target',
+      visible: true,
+      transform: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 1]),
+      primitives: [
+        {
+          positions: new Float32Array([-1, -1, 0, 1, -1, 0, 0, 1, 0]),
+          indices: new Uint16Array([0, 1, 2]),
+        },
+      ],
+    } as any;
+    const ray = {};
+    const button = (touched: boolean) => ({pressed: false, touched, value: touched ? 1 : 0});
+    const inputSource = {
+      targetRayMode: 'screen',
+      targetRaySpace: ray,
+      handedness: 'none',
+      gamepad: {axes: [0, 0], buttons: [button(false), button(false), button(true)]},
+    };
+    const frame = {
+      getPose: (space: unknown) =>
+        space === ray
+          ? {transform: {matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])}}
+          : null,
+    };
+    const arViewer = {container: tapHost, meshes: [target]};
+    tapCtrl.inputManager.processXRFrame(arViewer, {inputSources: [inputSource]}, frame, {}, false);
+    assert(tapped.length === 0, 'AR touch: a finger going down is not yet a tap');
+    tapCtrl.inputManager.handleScreenSelect(arViewer, {inputSource, frame}, {});
+    assert(tapped.length === 1 && tapped[0] === target, 'AR touch: an Android Chrome tap reaches the object');
   }
 
   // =========================================================================

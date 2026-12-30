@@ -3280,7 +3280,7 @@ export default function StudioApp() {
         )}
       </Box>
 
-      {appReady && hasModel && arPill && arAvailable && !photoMode && !drawerOpen && (
+      {appReady && hasModel && arPill && arAvailable && !photoMode && !drawerOpen && !sunOpen && (
         <Button
           id="studio_ar_pill"
           className="studio-pill studio-interactive studio-btn"
@@ -4157,7 +4157,7 @@ export default function StudioApp() {
                         Choose files…
                       </Text>
                       <Text style={{fontSize: '12px', color: '#94a3b8'}}>
-                        .glb, .gltf, or .js — select multiple to include linked .bin, textures, or modules
+                        .glb, .gltf, or .js, plus any linked files
                       </Text>
                     </VStack>
                   </Button>

@@ -535,14 +535,19 @@ export class XRInputManager {
         continue;
       }
 
+      const gamepadPressed = Boolean(source.gamepad?.buttons?.[0]?.pressed);
       if (
         handJointsUntracked &&
         this.isPinching[handedness] &&
-        this.isHandPinchSelect[handedness]
+        this.isHandPinchSelect[handedness] &&
+        !gamepadPressed
       ) {
         // `targetRaySpace` still returned a pose, but index/thumb tip joint poses
         // dropped out mid-pinch: cancel with `'tracking-lost'` instead of falling
         // back to `gamepadPressed` (`false`) and emitting a spurious `'release'`.
+        // A held gamepad button keeps the select alive instead: ownership
+        // transfers to the gamepad below, so releasing it later is a normal
+        // `'release'`, not a cancel of a select the user is still holding.
         this.cancelHandSelect(viewer, handedness, 'tracking-lost');
         continue;
       }
@@ -568,7 +573,6 @@ export class XRInputManager {
       this.handPoses[handedness] = currentPose;
 
       // Determine select active state from either XRHand pinch or Gamepad button 0
-      const gamepadPressed = Boolean(source.gamepad?.buttons?.[0]?.pressed);
       const squeezePressed = Boolean(source.gamepad?.buttons?.[1]?.pressed);
       const isNowSelecting =
         handPinchState !== null ? handPinchState : gamepadPressed;
@@ -602,6 +606,11 @@ export class XRInputManager {
         }
         this.dispatchXREvent('xr-select-start', eventDetail);
       } else if (isNowSelecting && wasSelecting) {
+        // Pinch-started select now held only by the gamepad (joints lost):
+        // it is a gamepad select from here on.
+        if (handPinchState === null && gamepadPressed) {
+          this.isHandPinchSelect[handedness] = false;
+        }
         this.dispatchXREvent('xr-select-move', eventDetail);
       } else if (!isNowSelecting && wasSelecting) {
         this.isPinching[handedness] = false;

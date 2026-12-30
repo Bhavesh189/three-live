@@ -2056,6 +2056,42 @@ async function runXRLiveTests() {
         dispatched[0].detail.reason === 'release',
       'Regression #536 (B5): releasing gamepad trigger on hybrid source emits xr-select-end (release)',
     );
+
+    // Case B6: pinch-started select on a hybrid source; the gamepad button
+    // is held when the tip joints drop out. The select must survive on the
+    // gamepad (no cancel) and end as a normal 'release' when let go.
+    mat4FromRotationTranslationScale(box1.transform, [0, 0, 0, 1], [0, 0, -1], [1, 1, 1]);
+    hybridSess.inputSources[0].gamepad.buttons[0].pressed = false;
+    dispatched.length = 0;
+    cancelCtrl.inputManager.processXRFrame(
+      cancelViewer,
+      hybridSess,
+      mkHandFrame({x: 0, y: 0, z: 0}, {x: 0.005, y: 0, z: 0}), // pinch start
+      {},
+      true,
+    );
+    assert(
+      cancelCtrl.traitSystem.isGrabbing(box1),
+      'Regression #545 (B6): XRHand pinch grab active on hybrid source',
+    );
+    dispatched.length = 0;
+    hybridSess.inputSources[0].gamepad.buttons[0].pressed = true;
+    cancelCtrl.inputManager.processXRFrame(cancelViewer, hybridSess, nullJointFrame, {}, true);
+    assert(
+      cancelCtrl.traitSystem.isGrabbing(box1) &&
+        !dispatched.some((e) => e.type === 'xr-select-cancel'),
+      'Regression #545 (B6): null joints with gamepad held does not cancel the select',
+    );
+    dispatched.length = 0;
+    hybridSess.inputSources[0].gamepad.buttons[0].pressed = false;
+    cancelCtrl.inputManager.processXRFrame(cancelViewer, hybridSess, nullJointFrame, {}, true);
+    assert(
+      !cancelCtrl.traitSystem.isGrabbing(box1) &&
+        dispatched.length === 1 &&
+        dispatched[0].type === 'xr-select-end' &&
+        dispatched[0].detail.reason === 'release',
+      'Regression #545 (B6): releasing the gamepad after takeover emits xr-select-end (release)',
+    );
   }
 
   console.log(`\n🏆 xr-live Test Results: ${passed} Passed, ${failed} Failed.`);

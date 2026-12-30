@@ -43,6 +43,7 @@ export interface XRInputHit {
 export type XRSelectEndReason =
   | 'release'
   | 'input-lost'
+  | 'tracking-lost'
   | 'session-hidden'
   | 'session-end';
 
@@ -510,7 +511,18 @@ export class XRInputManager {
         }
       }
 
-      if (!poseMat) continue;
+      if (!poseMat) {
+        // The source is still present but untracked (e.g. the hand left the
+        // camera frustum): `getPose()` returns null and the select state is
+        // unknowable, so cancel any held select instead of leaving the grab
+        // stuck until tracking returns.
+        if (this.isPinching[handedness]) {
+          this.cancelHandSelect(viewer, handedness, 'tracking-lost');
+        } else {
+          delete this.handPoses[handedness];
+        }
+        continue;
+      }
 
       const position = extractPosition(poseMat);
       const quaternion = extractQuaternion(poseMat);

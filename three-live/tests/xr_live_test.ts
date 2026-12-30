@@ -1845,6 +1845,42 @@ async function runXRLiveTests() {
         ),
       'Regression #530: onXRSessionEnd cancels active grab with xr-select-cancel (session-end)',
     );
+
+    // Case B3: source stays present but tracking is lost (getPose() -> null)
+    // while holding -> grab ends + xr-select-cancel('tracking-lost') exactly
+    // once; when the pose returns with the trigger released, no spurious
+    // xr-select-end fires.
+    sess = mkSession(true, true);
+    cancelCtrl.inputManager.processXRFrame(cancelViewer, sess, frame530, {}, false);
+    assert(
+      cancelCtrl.traitSystem.isGrabbing(box1),
+      'Regression #530 (B3): grab active while controller tracked and pinching',
+    );
+    dispatched.length = 0;
+    const frameLost: any = {
+      getViewerPose: () => ({views: []}),
+      getPose: () => null,
+    };
+    for (let i = 0; i < 3; i++) {
+      cancelCtrl.inputManager.processXRFrame(cancelViewer, sess, frameLost, {}, false);
+    }
+    assert(
+      !cancelCtrl.traitSystem.isGrabbing(box1) &&
+        dispatched.length === 1 &&
+        dispatched[0].type === 'xr-select-cancel' &&
+        dispatched[0].detail.reason === 'tracking-lost' &&
+        dispatched[0].detail.canceled === true,
+      'Regression #530 (B3): tracking loss ends grab and emits one xr-select-cancel (tracking-lost)',
+    );
+    dispatched.length = 0;
+    sess.inputSources = [
+      {handedness: 'right', targetRaySpace: raySpace, gamepad: {buttons: [{pressed: false}]}},
+    ];
+    cancelCtrl.inputManager.processXRFrame(cancelViewer, sess, frame530, {}, false);
+    assert(
+      dispatched.length === 0,
+      'Regression #530 (B3): pose return with released trigger emits nothing',
+    );
   }
 
   console.log(`\n🏆 xr-live Test Results: ${passed} Passed, ${failed} Failed.`);

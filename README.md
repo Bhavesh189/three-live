@@ -423,14 +423,14 @@ the same way without a network:
         dependencies {
           implementation("com.github.google.three-live:compiler:v2.1.0")
           // Host-JS-engine apps (zero bundled Boa): use :runtime + :kernels instead of :compiler
-          // Optional adapters: :filament, :firebase-ai, :detect-mlkit, :hands-androidxr, :hands-mediapipe
+          // Optional adapters: :filament, :arcore, :firebase-ai, :detect-mlkit, :hands-androidxr, :hands-mediapipe
         }
         ```
     *   **GitHub Packages Maven
         (`https://maven.pkg.github.com/google/three-live`):** Configure the
         repository in `settings.gradle.kts` and add
         `implementation("com.google.threelive:compiler:2.1.0")` (plus optional
-        `:filament`, `:firebase-ai`, `:detect-mlkit`, `:hands-androidxr`,
+        `:filament`, `:arcore`, `:firebase-ai`, `:detect-mlkit`, `:hands-androidxr`,
         `:hands-mediapipe`).
     *   **Prebuilt AAR:** Download `three-live-compiler-release.aar` (includes
         `arm64-v8a`, `armeabi-v7a`, and `x86_64` JNI `.so` libraries) and

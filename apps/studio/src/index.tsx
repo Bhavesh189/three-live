@@ -267,6 +267,8 @@ export default function StudioApp() {
   const [xrEnterLabel, setXrEnterLabel] = useState('Enter AR');
   const [arPill, setArPill] = useState(false);
   const [arIsStill, setArIsStill] = useState(false);
+  const [arKey, setArKey] = useState(0);
+  const [arStatus, setArStatus] = useState('off');
   const [headsetOptionsOpen, setHeadsetOptionsOpen] = useState(false);
   const [phoneQrOpen, setPhoneQrOpen] = useState(false);
   const [phoneQr, setPhoneQr] = useState('');
@@ -1847,6 +1849,8 @@ export default function StudioApp() {
         renderer="webgpu"
         cameraControls={true}
         ar={arAvailable}
+        arKey={arKey}
+        arButton={!arPill}
         autoplay={false}
         autoRotate={autoRotate}
         exposure={viewExposureAttr}
@@ -1938,6 +1942,7 @@ export default function StudioApp() {
           })
         }
         onNavigationChange={(e) => setNavigation(e.mode)}
+        onArStatus={(e) => setArStatus(e.status)}
         onBookmarkChange={(e) =>
           Aether.host('studio.onBookmarkChange', {
             name: e.name,
@@ -3145,7 +3150,7 @@ export default function StudioApp() {
         )}
 
         {/* Bottom-Center Dock (normal 3D mode; hidden in zero state) */}
-        {appReady && !photoMode && hasModel && (
+        {appReady && !photoMode && hasModel && arStatus === 'off' && (
         <HStack
           id="studio_dock"
           className={
@@ -3275,7 +3280,6 @@ export default function StudioApp() {
         )}
       </Box>
 
-      {/* Web only: the native apps draw their own AR button in the viewport */}
       {appReady && hasModel && arPill && arAvailable && !photoMode && !drawerOpen && (
         <Button
           id="studio_ar_pill"
@@ -3291,8 +3295,28 @@ export default function StudioApp() {
             color: '#7dd3fc',
           }}
           onClick={() => Aether.host('studio.activateAR')}>
-          {xrDevice === 'headset' ? xrEnterLabel : 'View in AR'}
+          {arStatus !== 'off' ? 'Exit AR' : xrDevice === 'headset' ? xrEnterLabel : 'View in AR'}
         </Button>
+      )}
+      {arStatus !== 'off' && (
+        <Text
+          id="studio_ar_hint"
+          className="studio-pill"
+          style={{
+            position: 'fixed',
+            top: '96px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            padding: '8px 14px',
+            fontSize: '13px',
+            color: '#e2e8f0',
+          }}>
+          {arStatus === 'placed'
+            ? 'Drag to move, pinch to scale, twist to turn'
+            : arStatus === 'ready'
+              ? 'Tap to place'
+              : 'Move your phone slowly over the floor or a table'}
+        </Text>
       )}
 
       {/* Collapsible Edit Surface: Right drawer on desktop/tablet, bottom sheet on phone (hidden in Photo viewfinder) */}

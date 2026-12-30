@@ -427,6 +427,7 @@ object AppHostFunctions {
         it.setState("photoApiKey", prefs.getString("photoApiKey", "") ?: "")
         it.setState("editSpeedMode", prefs.getString("editSpeedMode", "auto") ?: "auto")
         it.setState("arAvailable", "true")
+        it.setState("arPill", "true")
         it.setState("photoCanNativeShare", "true")
         it.setState("solarDate", localIsoDate())
         it.setState("solarTz", localTzOffsetHours().toString())
@@ -2169,7 +2170,10 @@ object AppHostFunctions {
 
     HostFunctionRegistry.register("studio.activateAR") { call ->
       val store = call.stateStore ?: return@register null
-      showToast(store, "Use the AR button in the viewport to launch Scene Viewer")
+      postState(store) { s ->
+        s.setState("drawerOpen", "false")
+        s.setState("arKey", (readInt(s, "arKey", 0) + 1).toString())
+      }
       null
     }
 

@@ -46,7 +46,7 @@ import {
   buildAndroidSceneViewerIntentUrl,
   launchBestMobileOrHeadsetAR,
 } from '../src/xr/xr-mobile-bridge';
-import {XRHeightfieldPhysics} from '../src/xr/xr-physics';
+import {bodyNearTouch, XRHeightfieldPhysics} from '../src/xr/xr-physics';
 import {XRDesktopSimulator} from '../src/xr/xr-simulator';
 import {
   parseSlotAttributes,
@@ -550,6 +550,36 @@ async function runXRLiveTests() {
       p5.getOrCreateBody(close[0]).velocity[1] >= 3.8 &&
         p5.getOrCreateBody(close[1]).velocity.every((n) => n === 0),
       'Scene physics: tapping a ball leaves a ball next to it alone',
+    );
+    // A finger is wider than a ball on a phone, so a near miss still counts. Geometry matches
+    // the phone view of examples/scenes/ballpit.js: the eye 10 m away, balls about 0.1 m.
+    const eye: [number, number, number] = [0, 2.6, 10];
+    const tapFloor = (x: number, z: number, root?: Float32Array, touch = true) => {
+      const pit = [floorMesh, tableMesh, makeBall('T1', [1, -0.7, 1]), makeBall('T2', [-1, -0.7, 1])];
+      const ctrl = getXRHostController({getAttribute: () => null, hasAttribute: () => false} as any);
+      ctrl.physics = new XRHeightfieldPhysics();
+      ctrl.physics.stepScene(pit, 1e-6);
+      for (const m of pit.slice(2)) ctrl.physics.setVelocity(m, 0, 0, 0);
+      const w = (p: [number, number, number]) =>
+        (root ? p.map((v, k) => v * root[0] + root[12 + k]) : p) as [number, number, number];
+      ctrl.handleMeshSelect(
+        {meshes: pit, modelRootMatrix: root ?? null},
+        {meshIndex: 0, hitPoint: w([x, -0.81, z]), ...(touch ? {touchEye: w(eye)} : {})},
+      );
+      return pit.slice(2).map((m) => ctrl.physics.getOrCreateBody(m).velocity[1] > 1).join();
+    };
+    assert(tapFloor(1.25, 1) === 'true,false', 'Finger tap just beside a ball tosses only that ball');
+    assert(tapFloor(0, 1) === 'true,true', 'Finger tap well away from every ball tosses them all');
+    assert(tapFloor(1.25, 1, undefined, false) === 'true,true', 'Mouse clicks stay exact');
+    const placed = new Float32Array([0.3, 0, 0, 0, 0, 0.3, 0, 0, 0, 0, 0.3, 0, 4, -1, -2, 1]);
+    assert(tapFloor(1.25, 1, placed) === 'true,false', 'Finger taps work on a scene placed and scaled in AR');
+    assert(
+      bodyNearTouch(
+        {eye: [0, 0, 10], point: [0.1, 0, 1]},
+        [{center: [0, 0, -2], radius: 0.1}],
+        [{min: [-1, -1, 0], max: [1, 1, 1]}],
+      ) === -1,
+      'A ball hidden behind something is not touched',
     );
     p3.setVelocity(a, 0, 0, 0);
     p3.setVelocity(b, 0, 0, 0);

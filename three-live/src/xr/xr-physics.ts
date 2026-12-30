@@ -73,6 +73,64 @@ const WIDE_FLOOR_SPAN = 1.8;
 const FOUNTAIN_START_S = 2.2;
 const FOUNTAIN_PERIOD_S = 1.8;
 const GOLDEN_ANGLE = 2.39996;
+/**
+ * How far from the exact tap a finger still counts as touching a body, as an angle
+ * at the eye: about 24 px on a phone, half of a 48 px touch target.
+ */
+export const TOUCH_SLOP_RAD = 0.033;
+
+/** A finger tap: where the eye was and the point it hit, both in model space. */
+export interface TouchRay {
+  eye: Vec3;
+  point: Vec3;
+}
+
+/** Whether the segment from `a` to `b` passes through the box. */
+function segmentHitsBox(a: Vec3, b: Vec3, box: {min: Vec3; max: Vec3}): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  for (let k = 0; k < 3; k++) {
+    const d = b[k] - a[k];
+    if (Math.abs(d) < 1e-9) {
+      if (a[k] < box.min[k] || a[k] > box.max[k]) return false;
+      continue;
+    }
+    const u = (box.min[k] - a[k]) / d;
+    const v = (box.max[k] - a[k]) / d;
+    t0 = Math.max(t0, Math.min(u, v));
+    t1 = Math.min(t1, Math.max(u, v));
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+/**
+ * Index of the body nearest a finger tap, or `-1` when none is within
+ * `TOUCH_SLOP_RAD`. Bodies hidden behind a blocker do not count.
+ */
+export function bodyNearTouch(
+  touch: TouchRay,
+  bodies: ReadonlyArray<{center: Vec3; radius: number}>,
+  blockers: ReadonlyArray<{min: Vec3; max: Vec3}>,
+): number {
+  const {eye, point} = touch;
+  const ray = [point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]];
+  const len = Math.hypot(ray[0], ray[1], ray[2]);
+  if (!(len > 1e-6)) return -1;
+  let best = -1;
+  let bestMiss = TOUCH_SLOP_RAD;
+  bodies.forEach(({center, radius}, i) => {
+    const c = [center[0] - eye[0], center[1] - eye[1], center[2] - eye[2]];
+    const dist = Math.hypot(c[0], c[1], c[2]);
+    if (!(dist > radius)) return;
+    const cos = (c[0] * ray[0] + c[1] * ray[1] + c[2] * ray[2]) / (dist * len);
+    const miss = Math.acos(Math.max(-1, Math.min(1, cos))) - Math.asin(radius / dist);
+    if (miss > bestMiss || blockers.some((b) => segmentHitsBox(eye, center, b))) return;
+    bestMiss = miss;
+    best = i;
+  });
+  return best;
+}
 
 const isDynamicMesh = (mesh: any): boolean => {
   if (!mesh) return false;
@@ -294,13 +352,22 @@ export class XRHeightfieldPhysics {
   /**
    * Tapping a dynamic body tosses only that body (others move only if it hits
    * them); tapping anything else tosses every body. Returns `false` when the scene
-   * has none.
+   * has none. With `touch`, a finger tap that just misses a body still counts as
+   * touching it.
    */
-  public impulseOnSelect(meshes: any[], hitMesh: any): boolean {
+  public impulseOnSelect(meshes: any[], hitMesh: any, touch?: TouchRay): boolean {
     const dyn = meshes.filter((m) => m && m.visible !== false && isDynamicMesh(m));
     if (dyn.length === 0) return false;
     this.settledTime = 0;
-    const idx = dyn.indexOf(hitMesh);
+    let idx = dyn.indexOf(hitMesh);
+    if (idx < 0 && touch) {
+      const bodies = dyn.map((m) => ({
+        center: extractPosition(m.transform),
+        radius: this.getOrCreateBody(m).radius,
+      }));
+      idx = bodyNearTouch(touch, bodies, this.sceneEnv?.colliders ?? []);
+      if (idx >= 0) hitMesh = dyn[idx];
+    }
     if (idx < 0) {
       this.tossAll(dyn);
       return true;

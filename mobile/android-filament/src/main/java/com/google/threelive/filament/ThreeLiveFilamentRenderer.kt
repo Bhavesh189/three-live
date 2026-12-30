@@ -2991,6 +2991,11 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
   private fun ray(xPx: Float, yPx: Float, origin: DoubleArray, dir: DoubleArray) {
     val ndcX = 2.0 * xPx / viewportWidth - 1.0
     val ndcY = 1.0 - 2.0 * yPx / viewportHeight
+    if (arTracker != null && cameraWorld[15] != 0f) {
+      // In AR the phone is the camera, not the orbit.
+      cameraRay(ndcX, ndcY, cameraWorld, camera.getProjectionMatrix(projScratch), origin, dir)
+      return
+    }
     orbit.viewportRay(ndcX, ndcY, viewportWidth.toDouble() / viewportHeight, origin, dir)
   }
 
@@ -4823,6 +4828,24 @@ class ThreeLiveFilamentRenderer(context: Context) : ThreeLiveRenderer {
       val host = if (hostExposure.isFinite()) hostExposure.coerceIn(0.05f, 4.0f) else 1.0f
       val mood = moodExposure?.takeIf { it.isFinite() }?.coerceIn(0.1f, 4.0f) ?: 1.0f
       return (host * mood).coerceIn(0.05f, 4.0f)
+    }
+
+    /** Ray through a viewport point for any camera, from its world and projection matrices. */
+    internal fun cameraRay(
+      ndcX: Double,
+      ndcY: Double,
+      world: FloatArray,
+      projection: DoubleArray,
+      origin: DoubleArray,
+      dir: DoubleArray,
+    ) {
+      val x = (ndcX + projection[8]) / projection[0]
+      val y = (ndcY + projection[9]) / projection[5]
+      for (k in 0 until 3) {
+        origin[k] = world[12 + k].toDouble()
+        dir[k] = world[k] * x + world[4 + k] * y - world[8 + k]
+      }
+      XRSpatialMath.normalizeRayDir(dir)?.copyInto(dir)
     }
 
     /** Slab test: distance along the ray to where it enters [box] (min xyz, max xyz), or `null`. */

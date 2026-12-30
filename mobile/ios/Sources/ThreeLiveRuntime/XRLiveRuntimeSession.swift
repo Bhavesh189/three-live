@@ -1030,6 +1030,7 @@ public final class XRLiveRuntimeSession {
   private var lodForcedLevels: [Int: Int] = [:]
   private var physicsStates: [Int: PhysicsBodyState] = [:]
   private var staticColliders: [StaticAabb] = []
+  private var lastHeadPosition: SIMD3<Float>?
   private var collidersInitialized = false
   private var physicsDefaultFloorY: Float = -0.85
   private var physicsFountainTimer: Float = 0.0
@@ -4396,7 +4397,7 @@ public final class XRLiveRuntimeSession {
   /// `pointer/onSelect` trigger (a trigger matches its configured node or any descendant).
   public func dispatchSelect(nodeIndex: Int, hitPoint: SIMD3<Float>? = nil, meshName: String? = nil)
   {
-    impulsePhysicsOnSelect(nodeIndex)
+    impulsePhysicsOnSelect(nodeIndex, hitPoint: hitPoint)
     dispatchPointer(
       ops: ["pointer/onSelect", "event/onSelect", "scene/onSelect"], nodeIndex: nodeIndex,
       hitPoint: hitPoint, meshName: meshName)
@@ -4512,6 +4513,7 @@ public final class XRLiveRuntimeSession {
   /// steps lazy follow (`headPose` / `handPoses` in world space) and orbit traits.
   public func step(dt: Double, headPose: XRPose? = nil, handPoses: [XRHand: XRPose] = [:]) {
     if isLifecyclePaused { return }
+    lastHeadPosition = headPose?.position
     if dt.isFinite && dt > 0 && dt <= 0.25 {
       let ms = dt * 1000.0
       perfFrameTimeEmaMs = perfFrameTimeEmaMs == 0.0 ? ms : (perfFrameTimeEmaMs * 0.8 + ms * 0.2)
@@ -6171,12 +6173,23 @@ public final class XRLiveRuntimeSession {
   }
 
   /// Tapping a dynamic body (or a part inside it) tosses only that body; others move only if it
-  /// hits them. Tapping anything else tosses every body.
-  private func impulsePhysicsOnSelect(_ hitNode: Int) {
+  /// hits them. A tap that just misses a body still counts as touching it. Tapping anything else
+  /// tosses every body.
+  private func impulsePhysicsOnSelect(_ hitNode: Int, hitPoint: SIMD3<Float>?) {
+    func isDynamic(_ c: Int) -> Bool {
+      nodes[c].traits?.physics?.caseInsensitiveCompare("dynamic") == .orderedSame
+    }
     var cur: Int? = hitNode
     var depth = 0
+    while let c = cur, c >= 0, c < nodes.count, depth < 32, !isDynamic(c) {
+      cur = parentOf[c]
+      depth += 1
+    }
+    let onBody = cur.map { $0 >= 0 && $0 < nodes.count && isDynamic($0) } ?? false
+    if !onBody { cur = bodyNearTouch(hitPoint) }
+    depth = 0
     while let c = cur, c >= 0, c < nodes.count, depth < 32 {
-      if nodes[c].traits?.physics?.caseInsensitiveCompare("dynamic") == .orderedSame {
+      if isDynamic(c) {
         if var st = physicsStates[c] {
           let phase = Float(c * 137) * 0.7 + Float(elapsed)
           let hitPos = st.position
@@ -6200,6 +6213,23 @@ public final class XRLiveRuntimeSession {
       st.sleepTimer = 0
       physicsStates[nodeIdx] = st
     }
+  }
+
+  /// The body a tap at world point `hitPoint` was probably aimed at, if any.
+  private func bodyNearTouch(_ hitPoint: SIMD3<Float>?) -> Int? {
+    guard let point = hitPoint, let head = lastHeadPosition else { return nil }
+    guard abs(rootTransform.determinant) > 1e-12 else { return nil }
+    // Physics runs in scene space, before the root transform.
+    let inv = rootTransform.inverse
+    let candidates = physicsStates.keys.sorted().filter {
+      !grabbed.contains($0) && nodes[$0].visible
+    }
+    let near = XRTouchTargets.bodyNear(
+      eye: XRSpatialMath.transformPoint(inv, head),
+      point: XRSpatialMath.transformPoint(inv, point),
+      bodies: candidates.compactMap { physicsStates[$0].map { ($0.position, $0.radius) } },
+      blockers: staticColliders.map { ($0.min, $0.max) })
+    return near.map { candidates[$0] }
   }
 
   private func fountainLaunchDynamicBodies(_ dynamicIndices: [Int]) {

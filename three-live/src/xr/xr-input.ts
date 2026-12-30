@@ -607,7 +607,7 @@ export class XRInputManager {
       [m[12], m[13], m[14]],
       [-m[8] / len, -m[9] / len, -m[10] / len],
     );
-    if (hit) this.notifyMeshSelectPlugins(viewer, hit);
+    if (hit) this.notifyMeshSelectPlugins(viewer, hit, [m[12], m[13], m[14]]);
   }
 
   /**
@@ -667,7 +667,11 @@ export class XRInputManager {
     return hit;
   }
 
-  private notifyMeshSelectPlugins(viewer: any, hit: XRInputHit): void {
+  private notifyMeshSelectPlugins(
+    viewer: any,
+    hit: XRInputHit,
+    touchEye?: [number, number, number],
+  ): void {
     const meshes = viewer?.meshes || [];
     const meshIndex = meshes.indexOf(hit.mesh);
     const detail = {
@@ -679,6 +683,7 @@ export class XRInputManager {
       normal: [0, 1, 0] as [number, number, number],
       screenX: 0,
       screenY: 0,
+      ...(touchEye ? {touchEye} : {}),
     };
     for (const plugin of registeredPlugins) {
       plugin.onMeshSelect?.(viewer, detail);

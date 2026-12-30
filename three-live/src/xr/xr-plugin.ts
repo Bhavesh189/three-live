@@ -23,6 +23,7 @@
  */
 
 import {MODEL_VIEWER_ELEMENT_TAG, PRIMARY_ELEMENT_TAG} from '../brand';
+import {mat4Create, mat4Invert} from '../math';
 import {
   getSharedRegistry,
   registerPlugin,
@@ -37,7 +38,7 @@ import {
   launchBestMobileOrHeadsetAR,
   type MobileARLaunchReport,
 } from './xr-mobile-bridge';
-import type {XRCameraCollisionContext} from './xr-physics';
+import type {TouchRay, XRCameraCollisionContext} from './xr-physics';
 import {
   getXRExtras,
   onXRExtrasRegistered,
@@ -46,6 +47,21 @@ import {
 } from './xr-registry';
 import {XRSpatialSlotManager} from './xr-spatial-slot';
 import {getMeshXRTraits, XRTraitSystem, type XRPose6DoF} from './xr-traits';
+
+/** The finger tap behind `hit` in model space, where scene physics runs. */
+function touchRay(viewer: any, hit: any): TouchRay | undefined {
+  if (!hit?.touchEye || !hit.hitPoint) return undefined;
+  const root = viewer.modelRootMatrix;
+  const inv = root ? mat4Invert(mat4Create(), root) : null;
+  if (root && !inv) return undefined;
+  const local = (p: [number, number, number]): [number, number, number] =>
+    inv
+      ? [0, 1, 2].map(
+          (k) => inv[k] * p[0] + inv[4 + k] * p[1] + inv[8 + k] * p[2] + inv[12 + k],
+        ) as [number, number, number]
+      : p;
+  return {eye: local(hit.touchEye), point: local(hit.hitPoint)};
+}
 
 registerPlugin(webxrPlugin);
 
@@ -270,7 +286,7 @@ export class XRHostController {
   public handleMeshSelect(viewer: any, hit: any): void {
     if (!this.usesScenePhysics(viewer)) return;
     const meshes = viewer.meshes || [];
-    if (this.physics.impulseOnSelect(meshes, meshes[hit?.meshIndex])) {
+    if (this.physics.impulseOnSelect(meshes, meshes[hit?.meshIndex], touchRay(viewer, hit))) {
       viewer.requestRender?.();
     }
   }

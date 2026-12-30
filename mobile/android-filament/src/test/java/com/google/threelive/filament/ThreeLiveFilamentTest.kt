@@ -54,6 +54,33 @@ class ThreeLiveFilamentTest {
   }
 
   @Test
+  fun cameraRayFollowsTheCameraPoseAndProjection() {
+    // Camera at (1, 2, 3) turned 90 degrees to look along -X; 90 degree vertical field of view on
+    // a portrait screen, with the lens center shifted as AR cameras do.
+    val world = floatArrayOf(0f, 0f, -1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 2f, 3f, 1f)
+    val projection = DoubleArray(16)
+    projection[0] = 2.0
+    projection[5] = 1.0
+    projection[8] = 0.1
+    projection[10] = -1.0
+    projection[11] = -1.0
+    val origin = DoubleArray(3)
+    val dir = DoubleArray(3)
+    // Project a known world point, then check the ray through that pixel reaches it.
+    val target = doubleArrayOf(-3.0, 2.5, 2.2)
+    val camX = -(target[2] - 3.0)
+    val camY = target[1] - 2.0
+    val camZ = target[0] - 1.0
+    val ndcX = (projection[0] * camX + projection[8] * camZ) / -camZ
+    val ndcY = (projection[5] * camY) / -camZ
+    ThreeLiveFilamentRenderer.cameraRay(ndcX, ndcY, world, projection, origin, dir)
+    assertArrayEquals(doubleArrayOf(1.0, 2.0, 3.0), origin, 1e-6)
+    val t = (target[0] - origin[0]) / dir[0]
+    assertTrue(t > 0)
+    for (k in 0 until 3) assertEquals(target[k], origin[k] + dir[k] * t, 1e-6)
+  }
+
+  @Test
   fun rayBoxEntryHitsMissesAndStartsInside() {
     val box = doubleArrayOf(-1.0, -1.0, -1.0, 1.0, 1.0, 1.0)
     val hit =

@@ -1738,6 +1738,62 @@ final class XRLiveRuntimeSessionTests: XCTestCase {
     }
   }
 
+  /// On a phone a ball is smaller than a fingertip, so a near miss still counts as touching it.
+  func testATapJustBesideABallTossesOnlyThatBall() {
+    let json = #"""
+      {
+        "nodes": [
+          {"name": "Floor", "mesh": 0, "translation": [0, -0.85, 0]},
+          {"name": "Ball_1", "mesh": 1, "translation": [1, 0.4, 1], "extras": {"xr": {"physics": "dynamic"}}},
+          {"name": "Ball_2", "mesh": 1, "translation": [-1, 0.4, 1], "extras": {"xr": {"physics": "dynamic"}}}
+        ],
+        "meshes": [
+          {"primitives": [{"attributes": {"POSITION": 0}}]},
+          {"primitives": [{"attributes": {"POSITION": 1}}]}
+        ],
+        "accessors": [
+          {"min": [-1.7, -0.04, -1.7], "max": [1.7, 0.04, 1.7]},
+          {"min": [-0.1, -0.1, -0.1], "max": [0.1, 0.1, 0.1]}
+        ]
+      }
+      """#
+    // On screen, and placed in AR at 30% size.
+    let placements: [(Float, SIMD3<Float>)] = [(1, SIMD3(0, 0, 0)), (0.3, SIMD3(4, -1, -2))]
+    for (scale, shift) in placements {
+      func world(_ x: Float, _ y: Float, _ z: Float) -> SIMD3<Float> {
+        SIMD3<Float>(x, y, z) * scale + shift
+      }
+      let head = XRPose(position: world(0, 2.6, 10))
+      func heights(_ tap: SIMD3<Float>?) -> (Float, Float) {
+        let (s, _) = session(json)
+        s.rootTransform = simd_float4x4(
+          SIMD4<Float>(scale, 0, 0, 0), SIMD4<Float>(0, scale, 0, 0),
+          SIMD4<Float>(0, 0, scale, 0), SIMD4<Float>(shift.x, shift.y, shift.z, 1))
+        s.step(dt: 1.0 / 60.0, headPose: head)
+        if let tap { s.dispatchSelect(nodeIndex: 0, hitPoint: tap) }
+        s.step(dt: 1.0 / 60.0, headPose: head)
+        return (translation(s, 1).y, translation(s, 2).y)
+      }
+      let still = heights(nil)
+      let beside = heights(world(1.25, 0.4, 1))
+      XCTAssertGreaterThan(beside.0, still.0 + 0.03, "scale \(scale): the near ball is tossed")
+      XCTAssertEqual(beside.1, still.1, accuracy: 1e-5, "scale \(scale): the other is left alone")
+      let away = heights(world(0, -0.81, 1))
+      XCTAssertGreaterThan(away.0, still.0 + 0.02)
+      XCTAssertGreaterThan(away.1, still.1 + 0.02)
+    }
+  }
+
+  func testABallHiddenBehindSomethingIsNotTouched() {
+    func near(_ blockers: [(min: SIMD3<Float>, max: SIMD3<Float>)]) -> Int? {
+      XRTouchTargets.bodyNear(
+        eye: SIMD3(0, 0, 10), point: SIMD3(0.1, 0, 1),
+        bodies: [(center: SIMD3(0, 0, -2), radius: 0.1)], blockers: blockers)
+    }
+    XCTAssertEqual(near([]), 0)
+    XCTAssertNil(near([(min: SIMD3(-1, -1, 0), max: SIMD3(1, 1, 1))]))
+  }
+
   func testArSurfaceGeometryAndSceneMatrixAndLocalBounds() {
     let grid = XRArSurfaceGeometry.buildFloorGridGeometry(y: -0.95)
     XCTAssertFalse(grid.positions.isEmpty)

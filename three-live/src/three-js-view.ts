@@ -10227,8 +10227,13 @@ export class ThreeJsView implements WebSceneRenderer {
             // and dispatches `onMeshSelect` itself, so this never double-fires.
             this.hydrateLateInteractivity?.();
             if (this.destroyed) return;
+            const eye = this.camera?.position;
+            const select =
+              e.pointerType === 'touch' && eye
+                ? {...hit, touchEye: [eye.x, eye.y, eye.z]}
+                : hit;
             for (const plugin of getRegisteredPlugins()) {
-              plugin.onMeshSelect?.(this, hit);
+              plugin.onMeshSelect?.(this, select);
             }
             this.opts.onMeshClick?.(hit);
           }

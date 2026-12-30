@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.threelive.ThreeCompiler
+import com.google.threelive.ThreeLiveAr
 import com.google.threelive.ThreeLiveCameraOptions
 import com.google.threelive.ThreeLiveCapabilities
 import com.google.threelive.ThreeLiveRuntimeBinding
@@ -141,7 +142,7 @@ private fun QuickstartScreen(
   var binding by remember { mutableStateOf<ThreeLiveRuntimeBinding?>(null) }
   DisposableEffect(Unit) { onDispose { binding?.dispose() } }
 
-  var arStatus by remember { mutableStateOf<ThreeLiveArSession.Status?>(null) }
+  var arStatus by remember { mutableStateOf<ThreeLiveAr.Status?>(null) }
   fun stopAr() {
     activity.arSession?.stop()
     activity.arSession = null
@@ -162,8 +163,8 @@ private fun QuickstartScreen(
         ThreeLiveArSession.start(
           activity,
           renderer,
-          object : ThreeLiveArSession.Listener {
-            override fun onStatus(status: ThreeLiveArSession.Status) {
+          object : ThreeLiveAr.Listener {
+            override fun onStatus(status: ThreeLiveAr.Status) {
               arStatus = status
             }
 
@@ -176,7 +177,7 @@ private fun QuickstartScreen(
       if (activity.arSession == null) {
         errorText = "Once Google Play Services for AR is installed, tap View in AR again."
       } else if (arStatus == null) {
-        arStatus = ThreeLiveArSession.Status.SEARCHING
+        arStatus = ThreeLiveAr.Status.SEARCHING
       }
     } catch (e: UnsupportedOperationException) {
       openSceneViewer()
@@ -259,9 +260,9 @@ private fun QuickstartScreen(
         arStatus?.let {
           HudPill(
             when (it) {
-              ThreeLiveArSession.Status.SEARCHING -> "Move your phone slowly over the floor or a table"
-              ThreeLiveArSession.Status.READY_TO_PLACE -> "Tap to place"
-              ThreeLiveArSession.Status.PLACED -> "Drag to move • Pinch to scale • Twist to turn"
+              ThreeLiveAr.Status.SEARCHING -> "Move your phone slowly over the floor or a table"
+              ThreeLiveAr.Status.READY_TO_PLACE -> "Tap to place"
+              ThreeLiveAr.Status.PLACED -> "Drag to move • Pinch to scale • Twist to turn"
             },
             Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
           )

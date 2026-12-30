@@ -144,8 +144,8 @@ in the room. Ask for the `CAMERA` permission first, then:
 ```kotlin
 if (ThreeLiveArSession.isSupported(context)) {
   // null while Google Play Services for AR is being installed; try again on resume.
-  val ar = ThreeLiveArSession.start(activity, renderer, object : ThreeLiveArSession.Listener {
-    override fun onStatus(status: ThreeLiveArSession.Status) { /* SEARCHING, READY_TO_PLACE, PLACED */ }
+  val ar = ThreeLiveArSession.start(activity, renderer, object : ThreeLiveAr.Listener {
+    override fun onStatus(status: ThreeLiveAr.Status) { /* SEARCHING, READY_TO_PLACE, PLACED */ }
     override fun onError(message: String) { /* the session has ended */ }
   })
   // Call ar?.pause() and ar?.resume() with the activity, and ar?.stop() to leave AR.

@@ -37,6 +37,7 @@ import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.CameraNotAvailableException
 import com.google.ar.core.exceptions.NotYetAvailableException
 import com.google.ar.core.exceptions.UnavailableDeviceNotCompatibleException
+import com.google.threelive.ThreeLiveAr
 import com.google.threelive.filament.FilamentArBackground
 import com.google.threelive.filament.FilamentArTracker
 import com.google.threelive.filament.ThreeLiveFilamentRenderer
@@ -55,28 +56,14 @@ private constructor(
   private val activity: Activity,
   private val renderer: ThreeLiveFilamentRenderer,
   private val session: Session,
-  private val listener: Listener,
+  private val listener: ThreeLiveAr.Listener,
   fixedScale: Boolean,
-) : FilamentArTracker {
-
-  /** What the user should do next. */
-  enum class Status {
-    SEARCHING,
-    READY_TO_PLACE,
-    PLACED,
-  }
-
-  interface Listener {
-    fun onStatus(status: Status) {}
-
-    /** The camera stopped working. The session has already ended. */
-    fun onError(message: String) {}
-  }
+) : ThreeLiveAr, FilamentArTracker {
 
   private val placement = ArPlacement(renderer.modelBounds(), fixedScale)
   private var background: FilamentArBackground? = null
   private var anchor: Anchor? = null
-  private var status: Status? = null
+  private var status: ThreeLiveAr.Status? = null
   private var running = false
   private var stopped = false
   private var width = 1
@@ -142,7 +129,7 @@ private constructor(
       surfaceAt(frame, width * 0.5f, height * 0.5f)?.let {
         placement.preview(it.hitPose.translation, pose.tx(), pose.tz())
       }
-      report(if (placement.position == null) Status.SEARCHING else Status.READY_TO_PLACE)
+      report(if (placement.position == null) ThreeLiveAr.Status.SEARCHING else ThreeLiveAr.Status.READY_TO_PLACE)
     } else if (dragging) {
       surfaceAt(frame, dragX, dragY)?.let {
         setAnchor(it)
@@ -191,7 +178,7 @@ private constructor(
         if (!placement.placed && !multiTouch) {
           if (placement.place()) {
             session.createAnchorAt(placement.position!!)
-            report(Status.PLACED)
+            report(ThreeLiveAr.Status.PLACED)
           }
           return true
         }
@@ -203,13 +190,13 @@ private constructor(
     return !placement.placed || dragging || multiTouch
   }
 
-  fun pause() {
+  override fun pause() {
     if (!running) return
     running = false
     session.pause()
   }
 
-  fun resume() {
+  override fun resume() {
     if (running || stopped) return
     try {
       session.resume()
@@ -220,8 +207,7 @@ private constructor(
     }
   }
 
-  /** Ends AR and returns the renderer to normal viewing. */
-  fun stop() {
+  override fun stop() {
     if (stopped) return
     stopped = true
     pause()
@@ -242,7 +228,7 @@ private constructor(
     running = false
   }
 
-  private fun report(next: Status) {
+  private fun report(next: ThreeLiveAr.Status) {
     if (status == next) return
     status = next
     listener.onStatus(next)
@@ -351,7 +337,7 @@ private constructor(
     fun start(
       activity: Activity,
       renderer: ThreeLiveFilamentRenderer,
-      listener: Listener,
+      listener: ThreeLiveAr.Listener,
       fixedScale: Boolean = false,
       roomLight: Boolean = true,
     ): ThreeLiveArSession? {

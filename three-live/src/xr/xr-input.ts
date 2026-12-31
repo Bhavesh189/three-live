@@ -40,6 +40,13 @@ export interface XRInputHit {
   uv: [number, number];
 }
 
+/** Select state is keyed by this, so duplicates for one hand share a slot. */
+const HANDS = ['left', 'right', 'screen'] as const;
+const handOf = (source: any): 'left' | 'right' | 'screen' =>
+  source?.handedness === 'left' || source?.handedness === 'right'
+    ? source.handedness
+    : 'screen';
+
 export type XRSelectEndReason =
   | 'release'
   | 'input-lost'
@@ -410,7 +417,7 @@ export class XRInputManager {
     viewer: any,
     reason: Exclude<XRSelectEndReason, 'release'>,
   ): void {
-    for (const hand of ['left', 'right', 'screen'] as const) {
+    for (const hand of HANDS) {
       this.cancelHandSelect(viewer, hand, reason);
     }
   }
@@ -421,23 +428,10 @@ export class XRInputManager {
     const remainingHands = new Set<'left' | 'right' | 'screen'>();
     const currentSources = event?.target?.inputSources;
     if (currentSources) {
-      for (const src of currentSources) {
-        remainingHands.add(
-          src?.handedness === 'left'
-            ? 'left'
-            : src?.handedness === 'right'
-              ? 'right'
-              : 'screen',
-        );
-      }
+      for (const src of currentSources) remainingHands.add(handOf(src));
     }
     for (const source of removed) {
-      const hand: 'left' | 'right' | 'screen' =
-        source?.handedness === 'left'
-          ? 'left'
-          : source?.handedness === 'right'
-            ? 'right'
-            : 'screen';
+      const hand = handOf(source);
       if (!remainingHands.has(hand)) {
         this.cancelHandSelect(viewer, hand, 'input-lost');
       }
@@ -459,17 +453,29 @@ export class XRInputManager {
       this.cancelActiveSelects(viewer, 'session-hidden');
       return;
     }
-    const sources = session.inputSources || [];
-    const presentHands = new Set<'left' | 'right' | 'screen'>();
-
+    // Two sources for one hand (a hand and a controller, say) must not both
+    // drive its select slot: in list order an unpressed duplicate ends the
+    // other's select and the next frame re-grabs. Keep one per hand,
+    // preferring tracked (4) over pressed (3) over hand (2), so a tracked
+    // source releasing still reads as a release next to an untracked
+    // duplicate, a pinching hand (6) beats an unpressed controller (4), and
+    // a pressed controller (7) beats a tracked hand. Pinch state itself is
+    // left to the loop below; the weights only pick who drives.
+    const score = (source: any): number =>
+      (source.gamepad?.buttons?.[0]?.pressed ? 3 : 0) +
+      (source.hand ? 2 : 0) +
+      (source.targetRaySpace &&
+      frame.getPose?.(source.targetRaySpace, refSpace)?.transform?.matrix
+        ? 4
+        : 0);
+    const seen = new Set<string>();
+    const sources = [...(session.inputSources || [])].sort(
+      (a, b) => score(b) - score(a),
+    );
     for (const source of sources) {
-      const handedness: 'left' | 'right' | 'screen' =
-        source.handedness === 'left'
-          ? 'left'
-          : source.handedness === 'right'
-            ? 'right'
-            : 'screen';
-      presentHands.add(handedness);
+      const handedness = handOf(source);
+      if (seen.has(handedness)) continue;
+      seen.add(handedness);
 
       let poseMat: Float32Array | null = null;
       if (source.targetRaySpace && typeof frame.getPose === 'function') {
@@ -628,8 +634,8 @@ export class XRInputManager {
       }
     }
 
-    for (const hand of ['left', 'right', 'screen'] as const) {
-      if (this.isPinching[hand] && !presentHands.has(hand)) {
+    for (const hand of HANDS) {
+      if (this.isPinching[hand] && !seen.has(hand)) {
         this.cancelHandSelect(viewer, hand, 'input-lost');
       }
     }

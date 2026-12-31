@@ -6232,7 +6232,8 @@ public final class XRLiveRuntimeSession {
   /// Remembers where the eye and the bodies are now, for `bodyNearTouch`.
   private func recordTouchFrame(headPose: XRPose?, dt: Float) {
     touchClock += Double(dt)
-    touchFrames.removeAll { touchClock - $0.time > XRTouchTargets.lookBackSeconds }
+    let wallTime = ProcessInfo.processInfo.systemUptime
+    XRTouchTargets.expire(&touchFrames, clock: touchClock, wallTime: wallTime)
     guard let head = headPose?.position, !physicsStates.isEmpty,
       abs(rootTransform.determinant) > 1e-12
     else { return }
@@ -6241,12 +6242,17 @@ public final class XRLiveRuntimeSession {
     let bodies = physicsStates.map {
       XRTouchTargets.Body(node: $0.key, center: $0.value.position, radius: $0.value.radius)
     }
-    touchFrames.append(XRTouchTargets.Frame(time: touchClock, eye: eye, bodies: bodies))
+    touchFrames.append(
+      XRTouchTargets.Frame(time: touchClock, eye: eye, bodies: bodies, wallTime: wallTime))
   }
 
   /// The body a tap at world point `hitPoint` was probably aimed at, if any.
   private func bodyNearTouch(_ hitPoint: SIMD3<Float>?) -> Int? {
     guard let hitPoint, abs(rootTransform.determinant) > 1e-12 else { return nil }
+    // Stepping may have been paused since the frames were recorded; expire
+    // them in wall time too, not only by the simulation clock.
+    XRTouchTargets.expire(
+      &touchFrames, clock: touchClock, wallTime: ProcessInfo.processInfo.systemUptime)
     let frames = touchFrames.map { frame in
       XRTouchTargets.Frame(
         time: frame.time, eye: frame.eye,

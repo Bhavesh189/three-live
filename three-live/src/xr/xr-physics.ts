@@ -144,10 +144,12 @@ export function bodyNearTouch(
 }
 
 const isDynamicMesh = (mesh: any): boolean => {
-  if (!mesh) return false;
-  const t = getMeshXRTraits(mesh);
+  const t = mesh && getMeshXRTraits(mesh);
   return t?.physics === 'dynamic' && !t?.rigidBody;
 };
+
+const dynMeshes = (meshes: any[]): any[] =>
+  meshes.filter((m) => m && m.visible !== false && isDynamicMesh(m));
 
 /** Meshes that move on their own (or by hand) never act as static colliders. */
 const isMovingTrait = (t: any): boolean =>
@@ -161,7 +163,7 @@ const isMovingTrait = (t: any): boolean =>
         t.grabbable ||
         t.rigidBody ||
         (Array.isArray(t.traits) &&
-          t.traits.some((n: unknown) => n === 'grab' || n === 'billboard' || n === 'follow'))),
+          t.traits.some((n: unknown) => ['grab', 'billboard', 'follow'].includes(n as string)))),
   );
 
 export class XRHeightfieldPhysics {
@@ -173,7 +175,8 @@ export class XRHeightfieldPhysics {
   private fountainIndex = 0;
   private settledTime = 0;
   /** Where each body was over the last `TOUCH_LOOK_BACK_S`, for finger taps. */
-  private recent: Array<{time: number; centers: Map<object, Vec3>}> = [];
+  private recent: Array<{time: number; wall: number; centers: Map<object, Vec3>}> =
+    [];
   public gravity: [number, number, number] = [0, -9.81, 0];
   public tableCenter: [number, number] = [0, 0];
   public tableRadius = 0.62;
@@ -230,7 +233,7 @@ export class XRHeightfieldPhysics {
    * horizontal axes is a floor, everything else is a box (or round) prop.
    */
   private syncScene(meshes: any[], fallbackFloorY: number): SceneEnvironment | null {
-    const dyn = meshes.filter((m) => m && m.visible !== false && isDynamicMesh(m));
+    const dyn = dynMeshes(meshes);
     if (dyn.length === 0) return null;
     if (this.sceneEnv && this.sceneKey === dyn[0]) return this.sceneEnv;
 
@@ -241,7 +244,7 @@ export class XRHeightfieldPhysics {
       const t = getMeshXRTraits(mesh) as any;
       const colliderOnly = t?.collider === 'only';
       if ((mesh.visible === false && !colliderOnly) || isMovingTrait(t)) continue;
-      if (t?.collider === false || t?.collider === 'false' || t?.collider === 'none') continue;
+      if ([false, 'false', 'none'].includes(t?.collider)) continue;
       const min: Vec3 = [Infinity, Infinity, Infinity];
       const max: Vec3 = [-Infinity, -Infinity, -Infinity];
       const m = mesh.transform as Float32Array;
@@ -318,11 +321,12 @@ export class XRHeightfieldPhysics {
 
     const clampedDt = Math.max(0.001, Math.min(0.05, dt));
     this.elapsed += clampedDt;
-    const dyn = free.filter((m) => m && m.visible !== false && isDynamicMesh(m));
+    const dyn = dynMeshes(free);
     this.recent = this.recent.filter((f) => this.elapsed - f.time <= TOUCH_LOOK_BACK_S);
     if (dyn.length === 0) return;
     this.recent.push({
       time: this.elapsed,
+      wall: performance.now(),
       centers: new Map(dyn.map((m) => [m, extractPosition(m.transform)])),
     });
     if (dyn.length > 1) {
@@ -375,9 +379,18 @@ export class XRHeightfieldPhysics {
    * touching it, and one that hit no mesh (`hitMesh` is `null`) does nothing else.
    */
   public impulseOnSelect(meshes: any[], hitMesh: any, touch?: TouchRay): boolean {
-    const dyn = meshes.filter((m) => m && m.visible !== false && isDynamicMesh(m));
+    const dyn = dynMeshes(meshes);
     if (dyn.length === 0) return false;
     this.settledTime = 0;
+    // Expire look-back history in wall-clock time too. `elapsed` only
+    // advances while stepping, so after a pause (tab hidden, stepping
+    // stopped) stale centers would otherwise match a tap near where a body
+    // used to be, long past `TOUCH_LOOK_BACK_S`.
+    // Simulation age is already pruned in `stepScene`; only wall time can
+    // have moved on since the last step.
+    this.recent = this.recent.filter(
+      (f) => performance.now() - f.wall <= TOUCH_LOOK_BACK_S * 1000,
+    );
     let idx = dyn.indexOf(hitMesh);
     if (idx < 0 && touch) {
       const bodies = dyn.map((m) => ({

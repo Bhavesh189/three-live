@@ -33,11 +33,21 @@ enum XRTouchTargets {
     let radius: Float
   }
 
-  /// Where the eye and the bodies were at one moment.
+  /// Where the eye and the bodies were at one moment. `wallTime` is a monotonic wall clock
+  /// (`ProcessInfo.systemUptime`), so history also expires in real time while stepping is
+  /// paused and `time` stands still.
   struct Frame {
     let time: Double
     let eye: SIMD3<Float>
     let bodies: [Body]
+    var wallTime: Double = 0
+  }
+
+  /// Drops frames older than `lookBackSeconds` by simulation time or by wall time.
+  static func expire(_ frames: inout [Frame], clock: Double, wallTime: Double) {
+    frames.removeAll {
+      clock - $0.time > lookBackSeconds || wallTime - $0.wallTime > lookBackSeconds
+    }
   }
 
   /// Node of the body that came nearest a tap on `point` in any of `frames`, or `nil` when none

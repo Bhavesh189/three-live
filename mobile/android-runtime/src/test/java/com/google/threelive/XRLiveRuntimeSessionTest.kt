@@ -2165,6 +2165,23 @@ class XRLiveRuntimeSessionTest {
     assertEquals(-1, near(arrayOf(doubleArrayOf(-1.0, -1.0, 0.0, 1.0, 1.0, 1.0))))
   }
 
+  @Test
+  fun touchLookBackExpiresInWallTimeWhileSteppingIsPaused() {
+    val eye = doubleArrayOf(0.0, 0.0, 10.0)
+    val centers = doubleArrayOf(0.0, 0.0, -2.0)
+    val frames =
+      ArrayDeque(
+        listOf(
+          TouchTargets.Frame(0.0, eye, centers, wallMs = 0),
+          TouchTargets.Frame(0.0, eye, centers, wallMs = 900),
+        )
+      )
+    // Simulation clock has not moved (paused), but 1 s of wall time has.
+    TouchTargets.expire(frames, clockSec = 0.0, wallMs = 1000)
+    assertEquals(1, frames.size)
+    assertEquals(900L, frames.first().wallMs)
+  }
+
   /**
    * Golden vectors from the reference meshoptimizer (scalar build); see
    * three-live/tests/meshopt_test.ts.

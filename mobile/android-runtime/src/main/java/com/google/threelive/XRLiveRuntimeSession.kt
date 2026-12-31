@@ -4928,16 +4928,13 @@ class XRLiveRuntimeSession(gltfJson: String) {
   /** Remembers where the eye and the bodies are now, for [bodyNearTouch]. */
   private fun recordTouchFrame(headPose: XRPose, dt: Double) {
     touchClock += dt
-    while (touchFrames.isNotEmpty() &&
-      touchClock - touchFrames.first().timeSec > TouchTargets.LOOK_BACK_SEC
-    ) {
-      touchFrames.removeFirst()
-    }
+    val wallMs = System.nanoTime() / 1_000_000
+    TouchTargets.expire(touchFrames, touchClock, wallMs)
     if (headPose.position.size < 3) return
     val eye = worldToScene(headPose.position) ?: return
     val centers =
       DoubleArray(dynamicBodies.size * 3) { translation[dynamicBodies[it / 3].nodeIndex * 3 + it % 3] }
-    touchFrames.addLast(TouchTargets.Frame(touchClock, eye, centers))
+    touchFrames.addLast(TouchTargets.Frame(touchClock, eye, centers, wallMs))
   }
 
   /** Physics runs in scene space, before the root transform. */
@@ -4956,6 +4953,9 @@ class XRLiveRuntimeSession(gltfJson: String) {
   /** The body a tap at world point [hitPoint] was probably aimed at, or `null`. */
   private fun bodyNearTouch(hitPoint: FloatArray?): PhysicsBody? {
     if (hitPoint == null || hitPoint.size < 3) return null
+    // Stepping may have been paused since the frames were recorded; expire
+    // them in wall time too, not only by the simulation clock.
+    TouchTargets.expire(touchFrames, touchClock, System.nanoTime() / 1_000_000)
     val point = worldToScene(hitPoint) ?: return null
     val i =
       TouchTargets.bodyNear(

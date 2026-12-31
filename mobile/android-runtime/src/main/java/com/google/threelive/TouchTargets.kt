@@ -29,8 +29,24 @@ internal object TouchTargets {
    */
   const val LOOK_BACK_SEC = 0.25
 
-  /** Where the eye and each body's center (x, y, z in a row) were at one moment. */
-  class Frame(val timeSec: Double, val eye: DoubleArray, val centers: DoubleArray)
+  /**
+   * Where the eye and each body's center (x, y, z in a row) were at one moment. [wallMs] is a
+   * monotonic wall clock (`System.nanoTime` based), so history also expires in real time while
+   * stepping is paused and [timeSec] stands still.
+   */
+  class Frame(
+    val timeSec: Double,
+    val eye: DoubleArray,
+    val centers: DoubleArray,
+    val wallMs: Long = 0,
+  )
+
+  /** Drops frames older than [LOOK_BACK_SEC] by simulation time or by wall time. */
+  fun expire(frames: ArrayDeque<Frame>, clockSec: Double, wallMs: Long) {
+    frames.removeAll {
+      clockSec - it.timeSec > LOOK_BACK_SEC || wallMs - it.wallMs > LOOK_BACK_SEC * 1000
+    }
+  }
 
   /**
    * Index of the body that came nearest a tap on [point] in any of [frames], or `-1` when none came

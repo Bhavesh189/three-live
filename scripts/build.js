@@ -3210,7 +3210,9 @@ function reportSizes() {
     {name: 'three-live-compiler-bundle.min.js', budgetKb: '407'},
     {name: 'three-live-xr.min.js', budgetKb: '47', noTerserBudgetKb: '48'},
     // +0.7 KB gz: XRHeightfieldPhysics extends XRPhysics, which now collides with scene meshes and tosses on tap.
-    {name: 'three-live-xr-sensors.min.js', budgetKb: '11'},
+    // Main sits at ~10.98 KB gz, so the near-touch occluder / look-back expiry
+    // fixes have no headroom left under 11; 12 is the next integer budget.
+    {name: 'three-live-xr-sensors.min.js', budgetKb: '12'},
     {name: 'three-live-spatial.min.js', budgetKb: '73', noMangleBudgetKb: '74', noTerserBudgetKb: '76'},
     {name: 'three-live-sim.min.js', budgetKb: '32', noTerserBudgetKb: '33'},
     {name: 'three-live-splat-webgpu.min.js', budgetKb: '14', noTerserBudgetKb: '15'},

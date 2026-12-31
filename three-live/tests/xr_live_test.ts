@@ -2112,6 +2112,52 @@ async function runXRLiveTests() {
       'Regression #545 (B6c): pinch takeover then null joints emits one xr-select-cancel (tracking-lost)',
     );
   }
+  // Touch look-back history must expire in wall-clock time, not only while
+  // stepping: after a pause longer than the look-back window, a tap near
+  // where a body used to be is an empty-space miss, not a single-body toss.
+  {
+    const mkBody = (x: number): any => {
+      const transform = mat4Create();
+      mat4FromRotationTranslationScale(transform, [0, 0, 0, 1], [x, 0, 0], [1, 1, 1]);
+      return {
+        visible: true,
+        transform,
+        userData: {xr: {physics: 'dynamic'}},
+        primitives: [{positions: new Float32Array([-0.1, -0.1, -0.1, 0.1, 0.1, 0.1])}],
+      };
+    };
+    const tap = {eye: [0, 0, 10] as [number, number, number], point: [0.05, 0, 1] as [number, number, number]};
+
+    // Control: immediate tap still uses the fresh look-back history.
+    const fresh = new XRHeightfieldPhysics();
+    const f1 = mkBody(0);
+    const f2 = mkBody(2);
+    fresh.stepScene([f1, f2], 1 / 60, -0.85);
+    mat4FromRotationTranslationScale(f1.transform, [0, 0, 0, 1], [5, 0, 0], [1, 1, 1]);
+    const f2Before = fresh.getOrCreateBody(f2).velocity.slice();
+    assert(
+      fresh.impulseOnSelect([f1, f2], null, tap) &&
+        fresh.getOrCreateBody(f2).velocity.every((v, i) => v === f2Before[i]),
+      'Touch look-back: fresh history still single-tosses the near body',
+    );
+
+    // Paused: same setup, but the tap lands after the look-back window.
+    const paused = new XRHeightfieldPhysics();
+    const p1 = mkBody(0);
+    const p2 = mkBody(2);
+    paused.stepScene([p1, p2], 1 / 60, -0.85);
+    mat4FromRotationTranslationScale(p1.transform, [0, 0, 0, 1], [5, 0, 0], [1, 1, 1]);
+    const p2Before = paused.getOrCreateBody(p2).velocity.slice();
+    await new Promise<void>((resolve) => setTimeout(resolve, 320));
+    // Expired history + no hit mesh is the #546 empty-space miss: false,
+    // and neither body is tossed.
+    assert(
+      !paused.impulseOnSelect([p1, p2], null, tap) &&
+        paused.getOrCreateBody(p2).velocity.every((v, i) => v === p2Before[i]),
+      'Touch look-back: history older than the window expires while stepping is paused',
+    );
+  }
+
 
   console.log(`\n🏆 xr-live Test Results: ${passed} Passed, ${failed} Failed.`);
   if (failed > 0) process.exit(1);

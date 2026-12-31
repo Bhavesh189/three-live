@@ -780,6 +780,8 @@ class XRLiveRuntimeSession(gltfJson: String) {
   private val lodForcedLevels = HashMap<Int, Int>()
   private val dynamicBodies: Array<PhysicsBody>
   private val staticColliders: Array<DoubleArray>
+  /** Visible occluders (plus invisible collider-only nodes) that hide a body from a tap. */
+  private val touchBlockers: Array<DoubleArray>
   private val physicsFloorY: Double
   private var physicsSettledTime = 0.0
   private val touchFrames = ArrayDeque<TouchTargets.Frame>()
@@ -1318,6 +1320,7 @@ class XRLiveRuntimeSession(gltfJson: String) {
     if (dynNodes.isEmpty()) {
       dynamicBodies = emptyArray()
       staticColliders = emptyArray()
+      touchBlockers = emptyArray()
       physicsFloorY = -0.85
     } else {
       val rawMeshes = MiniJson.asList(root["meshes"]) ?: emptyList()
@@ -1391,19 +1394,23 @@ class XRLiveRuntimeSession(gltfJson: String) {
           PhysicsBody(ni, r, initVel)
         }
       val colliders = ArrayList<DoubleArray>()
+      val blockers = ArrayList<DoubleArray>()
       var floorY = -0.85
       for (ni in 0 until n) {
         val t = traitByNode[ni]
         val isColliderOnly = t?.collider == "only"
-        if (ni in dynSet || (!visible[ni] && !isColliderOnly) || t?.collider == "false") continue
-        if (
-          t?.orbit != null ||
-            t?.lazyFollow != null ||
-            !t?.billboard.isNullOrEmpty() ||
-            t?.grabbable == true
-        ) {
-          continue
-        }
+        if (ni in dynSet || (!visible[ni] && !isColliderOnly)) continue
+        // Anything visible hides the body behind it from a finger tap, even
+        // when it is not a physics collider (grabbable, moving, or
+        // `collider: "false"`); `pointerEvents: "none"` is tap-through.
+        val isBlocker = isColliderOnly || t?.pointerEvents != "none"
+        val isCollider =
+          t?.collider != "false" &&
+            t?.orbit == null &&
+            t?.lazyFollow == null &&
+            t?.billboard.isNullOrEmpty() &&
+            t?.grabbable != true
+        if (!isBlocker && !isCollider) continue
         val mb = meshBounds.getOrNull(nodeMesh[ni]) ?: continue
         sceneMatrix(ni, mA)
         val aabb =
@@ -1425,6 +1432,8 @@ class XRLiveRuntimeSession(gltfJson: String) {
             aabb[3 + k] = Math.max(aabb[3 + k], v3a[k])
           }
         }
+        if (isBlocker) blockers.add(aabb)
+        if (!isCollider) continue
         val spanX = aabb[3] - aabb[0]
         val spanZ = aabb[5] - aabb[2]
         if (spanX > 1.8 && spanZ > 1.8) {
@@ -1434,6 +1443,7 @@ class XRLiveRuntimeSession(gltfJson: String) {
         }
       }
       staticColliders = colliders.toTypedArray()
+      touchBlockers = blockers.toTypedArray()
       physicsFloorY = floorY
     }
 
@@ -4962,7 +4972,7 @@ class XRLiveRuntimeSession(gltfJson: String) {
         touchFrames,
         point,
         DoubleArray(dynamicBodies.size) { dynamicBodies[it].radius },
-        staticColliders,
+        touchBlockers,
       ) {
         val node = dynamicBodies[it].nodeIndex
         !grabbed[node] && isEffectivelyVisible(node)

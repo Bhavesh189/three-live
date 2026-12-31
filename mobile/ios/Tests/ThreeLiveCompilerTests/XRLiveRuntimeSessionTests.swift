@@ -1864,6 +1864,68 @@ final class XRLiveRuntimeSessionTests: XCTestCase {
     XCTAssertNil(near([(min: SIMD3(-1, -1, 0), max: SIMD3(1, 1, 1))]))
   }
 
+  func testABallBehindANonColliderPanelIsNotTouched() {
+    // The panel is visible but `collider: "none"`, so it is not a static
+    // collider; it still hides the ball behind it from a finger tap.
+    func scene(withWall: Bool) -> XRLiveRuntimeSession {
+      let wall =
+        withWall
+        ? ", {\"name\": \"Wall\", \"mesh\": 1, \"translation\": [0, 0.4, 1], \"extras\": {\"xr\": {\"collider\": \"none\"}}}"
+        : ""
+      let json = """
+        {
+          "nodes": [
+            {"name": "Ball_1", "mesh": 0, "translation": [0, 0.4, 0], "extras": {"xr": {"physics": "dynamic"}}},
+            {"name": "Ball_2", "mesh": 0, "translation": [-1, 0.4, 0], "extras": {"xr": {"physics": "dynamic"}}}\(wall)
+          ],
+          "meshes": [
+            {"primitives": [{"attributes": {"POSITION": 0}}]},
+            {"primitives": [{"attributes": {"POSITION": 1}}]}
+          ],
+          "accessors": [
+            {"min": [-0.1, -0.1, -0.1], "max": [0.1, 0.1, 0.1]},
+            {"min": [-0.5, -0.5, -0.05], "max": [0.5, 0.5, 0.05]}
+          ]
+        }
+        """
+      let (s, _) = session(json)
+      s.step(dt: 1.0 / 60.0, headPose: XRPose(position: SIMD3<Float>(0, 0.4, 3)))
+      return s
+    }
+    XCTAssertTrue(
+      scene(withWall: false).dispatchTapMiss(point: SIMD3(0.05, 0.4, -97)),
+      "without the panel the near miss counts")
+    XCTAssertFalse(
+      scene(withWall: true).dispatchTapMiss(point: SIMD3(0.05, 0.4, -97)),
+      "the panel hides the ball")
+  }
+
+  #if canImport(RealityKit) && (!os(tvOS) || compiler(>=6.2))
+    @MainActor
+    func testSecondPointerDownDoesNotStealPaintStroke() throws {
+      let (s, _) = session(#"{"nodes":[{"name":"A"}],"scenes":[{"nodes":[0]}]}"#)
+      let live = XRLiveRealityKitSession(session: s, root: Entity())
+      let features = XRSpatialRealityKitFeatures(live: live)
+      features.paintColor = SIMD4<Float>(1, 0, 0, 1)
+      var summary: (Int, Int, Float)?
+      features.onPaintStroke = { summary = ($0, $1, $2) }
+      XCTAssertTrue(
+        features.pointerDown(
+          origin: SIMD3<Float>(0, 0, 0), direction: SIMD3<Float>(0, 0, -1), hitEntity: nil))
+      // A second pointer down mid-stroke is refused, not a silent takeover.
+      XCTAssertFalse(
+        features.pointerDown(
+          origin: SIMD3<Float>(0, 0, 0), direction: SIMD3<Float>(0.5, 0, -1), hitEntity: nil))
+      for i in 1...6 {
+        features.pointerMove(
+          origin: SIMD3<Float>(0, 0, 0), direction: SIMD3<Float>(Float(i) * 0.05, 0, -1))
+      }
+      features.pointerUp()
+      XCTAssertEqual(summary?.0, 0)
+      XCTAssertEqual(summary?.1, 7)
+    }
+  #endif
+
   func testTouchLookBackExpiresInWallTimeWhileSteppingIsPaused() {
     let body = XRTouchTargets.Body(node: 7, center: SIMD3(0, 0, -2), radius: 0.1)
     var frames = [
@@ -1875,7 +1937,6 @@ final class XRLiveRuntimeSessionTests: XCTestCase {
     XCTAssertEqual(frames.count, 1)
     XCTAssertEqual(frames.first?.wallTime, 0.9)
   }
-
   func testArSurfaceGeometryAndSceneMatrixAndLocalBounds() {
     let grid = XRArSurfaceGeometry.buildFloorGridGeometry(y: -0.95)
     XCTAssertFalse(grid.positions.isEmpty)

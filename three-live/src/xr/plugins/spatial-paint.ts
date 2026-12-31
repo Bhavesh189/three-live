@@ -260,7 +260,12 @@ export class XRSpatialPaintController {
 
   /** Starts a stroke for `hand` at `point`. */
   begin(viewer: PluginViewer, point: readonly number[], hand = 'screen'): void {
-    this.end(viewer);
+    // One stroke at a time, owned by the hand that started it (as in
+    // `extend`/`end`/`cancel`): a second hand pinching mid-stroke must not
+    // silently commit the first stroke and steal the active slot, which
+    // dropped its `xr-paint-stroke` summary and left the first hand's
+    // move/end with nothing to act on.
+    if (this.active) return;
     if (this.strokes.length >= MAX_STROKES) {
       const evicted = this.strokes.shift();
       removeDynamicMesh(evicted?.viewer ?? viewer, evicted?.mesh);

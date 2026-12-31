@@ -159,6 +159,10 @@ class XRSpatialFeaturesTest {
     assertTrue(
       r.listener!!.onPointerDown(ThreeLivePointer(origin, doubleArrayOf(0.0, 0.0, -1.0), null))
     )
+    // A second pointer down mid-stroke is refused, not a silent takeover.
+    assertFalse(
+      r.listener!!.onPointerDown(ThreeLivePointer(origin, doubleArrayOf(0.5, 0.0, -1.0), null))
+    )
     for (i in 1..6) {
       r.listener!!.onPointerMove(ThreeLivePointer(origin, doubleArrayOf(i * 0.05, 0.0, -1.0), null))
     }

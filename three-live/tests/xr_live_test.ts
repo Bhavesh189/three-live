@@ -582,6 +582,27 @@ async function runXRLiveTests() {
       'A ball hidden behind something is not touched',
     );
     {
+      // The occluder need not be a physics collider: a visible
+      // `collider: 'none'` panel (or a grabbable prop) in front of the ball
+      // still hides it, so the tap tosses every ball instead of stealing
+      // through to the hidden one. A tap-through panel does not hide it.
+      const occluded = (xr: any) => {
+        const wall = boxMesh('Wall', [0, 0.4, 1], [0.5, 0.5, 0.05], xr);
+        const scene = [floorMesh, wall, makeBall('H1', [0, 0.4, 0]), makeBall('H2', [-1, 0.4, 0])];
+        const p = new XRHeightfieldPhysics();
+        p.stepScene(scene, 1e-6);
+        for (const m of scene.slice(2)) p.setVelocity(m, 0, 0, 0);
+        p.impulseOnSelect(scene, wall, {eye: [0, 0.4, 3], point: [0.05, 0.4, 1]});
+        return scene.slice(2).map((m) => p.getOrCreateBody(m).velocity[1] > 1).join();
+      };
+      assert(occluded({collider: 'none'}) === 'true,true', 'A ball behind a non-collider panel is not near-touched');
+      assert(occluded({grab: true}) === 'true,true', 'A ball behind a grabbable prop is not near-touched');
+      assert(
+        occluded({collider: 'none', pointerEvents: 'none'}) === 'true,false',
+        'A tap-through panel does not hide the ball behind it',
+      );
+    }
+    {
       // A finger lands on a fast ball up close, and lifts 80 ms later, when the ball has gone.
       const fast = [floorMesh, makeBall('F1', [0, 0.4, 0]), makeBall('F2', [-1, 0.4, 0])];
       const p6 = new XRHeightfieldPhysics();
@@ -2111,6 +2132,72 @@ async function runXRLiveTests() {
     expectCancel(
       'Regression #545 (B6c): pinch takeover then null joints emits one xr-select-cancel (tracking-lost)',
     );
+    // Case B6: two sources for the same hand (controller + hand) must not
+    // fight over the per-hand select state. Whichever order they arrive in,
+    // the pressed one holds the grab and nothing ends or re-starts it; an
+    // untracked duplicate does not cancel it either.
+    const dupSpace = {id: 'ctrl-right-dup'};
+    const dupFrame: any = {
+      getViewerPose: () => ({views: []}),
+      getPose: (sp: unknown) =>
+        sp === raySpace || sp === dupSpace ? {transform: {matrix: handMat}} : null,
+    };
+    const pressedSrc = {
+      handedness: 'right',
+      targetRaySpace: raySpace,
+      gamepad: {buttons: [{pressed: true}]},
+    };
+    const unpressedSrc = {
+      handedness: 'right',
+      targetRaySpace: dupSpace,
+      gamepad: {buttons: [{pressed: false}]},
+    };
+    for (const order of [
+      [pressedSrc, unpressedSrc],
+      [unpressedSrc, pressedSrc],
+    ]) {
+      mat4FromRotationTranslationScale(box1.transform, [0, 0, 0, 1], [0, 0, -1], [1, 1, 1]);
+      dispatched.length = 0;
+      const dupSess: any = {visibilityState: 'visible', inputSources: order};
+      cancelCtrl.inputManager.processXRFrame(cancelViewer, dupSess, dupFrame, {}, true);
+      cancelCtrl.inputManager.processXRFrame(cancelViewer, dupSess, dupFrame, {}, true);
+      assert(
+        cancelCtrl.traitSystem.isGrabbing(box1) &&
+          dispatched.filter((e) => e.type === 'xr-select-start').length === 1 &&
+          !dispatched.some(
+            (e) => e.type === 'xr-select-end' || e.type === 'xr-select-cancel',
+          ),
+        'Duplicate handedness: pressed source holds the grab in either order',
+      );
+      // The duplicate loses tracking while the pressed source stays tracked.
+      dispatched.length = 0;
+      const lostFrame: any = {
+        getViewerPose: () => ({views: []}),
+        getPose: (sp: unknown) =>
+          sp === raySpace ? {transform: {matrix: handMat}} : null,
+      };
+      cancelCtrl.inputManager.processXRFrame(cancelViewer, dupSess, lostFrame, {}, true);
+      assert(
+        cancelCtrl.traitSystem.isGrabbing(box1) && dispatched.length === 1 &&
+          dispatched[0].type === 'xr-select-move',
+        'Duplicate handedness: untracked duplicate does not cancel a held grab',
+      );
+      // The tracked source lets go while the duplicate is still untracked:
+      // one release, not a tracking-lost cancel.
+      dispatched.length = 0;
+      dupSess.inputSources = [
+        {...pressedSrc, gamepad: {buttons: [{pressed: false}]}},
+        unpressedSrc,
+      ];
+      cancelCtrl.inputManager.processXRFrame(cancelViewer, dupSess, lostFrame, {}, true);
+      assert(
+        !cancelCtrl.traitSystem.isGrabbing(box1) &&
+          dispatched.length === 1 &&
+          dispatched[0].type === 'xr-select-end' &&
+          dispatched[0].detail.reason === 'release',
+        'Duplicate handedness: releasing both sources emits one release',
+      );
+    }
   }
   // Touch look-back history must expire in wall-clock time, not only while
   // stepping: after a pause longer than the look-back window, a tap near

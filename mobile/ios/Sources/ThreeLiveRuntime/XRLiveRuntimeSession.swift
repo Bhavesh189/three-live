@@ -1030,6 +1030,8 @@ public final class XRLiveRuntimeSession {
   private var lodForcedLevels: [Int: Int] = [:]
   private var physicsStates: [Int: PhysicsBodyState] = [:]
   private var staticColliders: [StaticAabb] = []
+  /// Visible occluders (plus invisible collider-only nodes) that hide a body from a tap.
+  private var touchBlockers: [StaticAabb] = []
   private var touchFrames: [XRTouchTargets.Frame] = []
   private var touchClock: Double = 0
   private var collidersInitialized = false
@@ -6101,18 +6103,22 @@ public final class XRLiveRuntimeSession {
     guard !collidersInitialized else { return }
     collidersInitialized = true
     staticColliders.removeAll()
+    touchBlockers.removeAll()
     var floorY: Float = -0.85
     var foundWideFloor = false
     for i in 0..<nodes.count {
       let t = nodes[i].traits
       let isColliderOnly = t?.collider == "only"
-      guard (nodes[i].visible || isColliderOnly), t?.collider != "false" else { continue }
+      guard nodes[i].visible || isColliderOnly else { continue }
       let isDynamic = t?.physics?.caseInsensitiveCompare("dynamic") == .orderedSame
-      if isDynamic || t?.lazyFollow != nil || t?.orbit != nil
-        || !(t?.billboard ?? "").isEmpty || t?.grabbable == true
-      {
-        continue
-      }
+      if isDynamic { continue }
+      // Anything visible hides the body behind it from a finger tap, even
+      // when it is not a physics collider (grabbable, moving, or
+      // `collider: "false"`); `pointerEvents: "none"` is tap-through.
+      let isBlocker = isColliderOnly || t?.pointerEventsNone != true
+      let isColliderCandidate =
+        t?.collider != "false" && t?.lazyFollow == nil && t?.orbit == nil
+        && (t?.billboard ?? "").isEmpty && t?.grabbable != true
       let untraitedMesh: Bool = {
         guard nodes[i].mesh != nil else { return false }
         guard var rest = t else { return true }
@@ -6127,7 +6133,7 @@ public final class XRLiveRuntimeSession {
         || t?.anchor != nil
         || hasExplicitCollider
         || untraitedMesh
-      guard isStaticCollider,
+      guard isBlocker || (isColliderCandidate && isStaticCollider),
         let meshIdx = nodes[i].mesh,
         meshIdx >= 0, meshIdx < meshLocalBounds.count,
         let bounds = meshLocalBounds[meshIdx]
@@ -6145,6 +6151,8 @@ public final class XRLiveRuntimeSession {
         minP = simd_min(minP, p)
         maxP = simd_max(maxP, p)
       }
+      if isBlocker { touchBlockers.append(StaticAabb(min: minP, max: maxP)) }
+      guard isColliderCandidate && isStaticCollider else { continue }
       let spanX = maxP.x - minP.x
       let spanZ = maxP.z - minP.z
       if spanX > 1.8 && spanZ > 1.8 {
@@ -6260,7 +6268,7 @@ public final class XRLiveRuntimeSession {
     }
     return XRTouchTargets.bodyNear(
       frames: frames, point: XRSpatialMath.transformPoint(rootTransform.inverse, hitPoint),
-      blockers: staticColliders.map { ($0.min, $0.max) })
+      blockers: touchBlockers.map { ($0.min, $0.max) })
   }
 
   private func fountainLaunchDynamicBodies(_ dynamicIndices: [Int]) {

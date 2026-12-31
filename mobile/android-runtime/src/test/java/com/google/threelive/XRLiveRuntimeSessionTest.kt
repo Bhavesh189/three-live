@@ -2165,6 +2165,44 @@ class XRLiveRuntimeSessionTest {
     assertEquals(-1, near(arrayOf(doubleArrayOf(-1.0, -1.0, 0.0, 1.0, 1.0, 1.0))))
   }
 
+  @Test
+  fun aBallBehindANonColliderPanelIsNotTouched() {
+    // The panel is visible but `collider: "none"`, so it is not a static
+    // collider; it still hides the ball behind it from a finger tap.
+    fun scene(withWall: Boolean): XRLiveRuntimeSession {
+      val wall =
+        if (withWall)
+          """,{"name": "Wall", "mesh": 1, "translation": [0, 0.4, 1], "extras": {"xr": {"collider": "none"}}}"""
+        else ""
+      val json =
+        """{
+          "nodes": [
+            {"name": "Ball_1", "mesh": 0, "translation": [0, 0.4, 0], "extras": {"xr": {"physics": "dynamic"}}},
+            {"name": "Ball_2", "mesh": 0, "translation": [-1, 0.4, 0], "extras": {"xr": {"physics": "dynamic"}}}$wall
+          ],
+          "meshes": [
+            {"primitives": [{"attributes": {"POSITION": 0}}]},
+            {"primitives": [{"attributes": {"POSITION": 1}}]}
+          ],
+          "accessors": [
+            {"min": [-0.1, -0.1, -0.1], "max": [0.1, 0.1, 0.1]},
+            {"min": [-0.5, -0.5, -0.05], "max": [0.5, 0.5, 0.05]}
+          ]
+        }"""
+      val s = XRLiveRuntimeSession(json)
+      s.step(1.0 / 60.0, XRPose(floatArrayOf(0f, 0.4f, 3f)))
+      return s
+    }
+    assertTrue(
+      "without the panel the near miss counts",
+      scene(false).dispatchTapMiss(floatArrayOf(0.05f, 0.4f, -97f)),
+    )
+    assertFalse(
+      "the panel hides the ball",
+      scene(true).dispatchTapMiss(floatArrayOf(0.05f, 0.4f, -97f)),
+    )
+  }
+
   /**
    * Golden vectors from the reference meshoptimizer (scalar build); see
    * three-live/tests/meshopt_test.ts.

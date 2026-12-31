@@ -582,6 +582,27 @@ async function runXRLiveTests() {
       'A ball hidden behind something is not touched',
     );
     {
+      // The occluder need not be a physics collider: a visible
+      // `collider: 'none'` panel (or a grabbable prop) in front of the ball
+      // still hides it, so the tap tosses every ball instead of stealing
+      // through to the hidden one. A tap-through panel does not hide it.
+      const occluded = (xr: any) => {
+        const wall = boxMesh('Wall', [0, 0.4, 1], [0.5, 0.5, 0.05], xr);
+        const scene = [floorMesh, wall, makeBall('H1', [0, 0.4, 0]), makeBall('H2', [-1, 0.4, 0])];
+        const p = new XRHeightfieldPhysics();
+        p.stepScene(scene, 1e-6);
+        for (const m of scene.slice(2)) p.setVelocity(m, 0, 0, 0);
+        p.impulseOnSelect(scene, wall, {eye: [0, 0.4, 3], point: [0.05, 0.4, 1]});
+        return scene.slice(2).map((m) => p.getOrCreateBody(m).velocity[1] > 1).join();
+      };
+      assert(occluded({collider: 'none'}) === 'true,true', 'A ball behind a non-collider panel is not near-touched');
+      assert(occluded({grab: true}) === 'true,true', 'A ball behind a grabbable prop is not near-touched');
+      assert(
+        occluded({collider: 'none', pointerEvents: 'none'}) === 'true,false',
+        'A tap-through panel does not hide the ball behind it',
+      );
+    }
+    {
       // A finger lands on a fast ball up close, and lifts 80 ms later, when the ball has gone.
       const fast = [floorMesh, makeBall('F1', [0, 0.4, 0]), makeBall('F2', [-1, 0.4, 0])];
       const p6 = new XRHeightfieldPhysics();

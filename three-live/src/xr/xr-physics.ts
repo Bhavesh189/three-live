@@ -143,11 +143,32 @@ export function bodyNearTouch(
   return best;
 }
 
+/** World-space AABB of a mesh's primitives, or `null` when it has no geometry. */
+function meshAabb(mesh: any): AabbCollider | null {
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const m = mesh.transform as Float32Array;
+  for (const prim of mesh.primitives ?? []) {
+    const p = prim?.positions;
+    if (!p) continue;
+    for (let i = 0; i + 2 < p.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        const w = m[k] * p[i] + m[4 + k] * p[i + 1] + m[8 + k] * p[i + 2] + m[12 + k];
+        if (w < min[k]) min[k] = w;
+        if (w > max[k]) max[k] = w;
+      }
+    }
+  }
+  return min[0] <= max[0] ? {min, max} : null;
+}
+
 const isDynamicMesh = (mesh: any): boolean => {
-  if (!mesh) return false;
-  const t = getMeshXRTraits(mesh);
+  const t = mesh && getMeshXRTraits(mesh);
   return t?.physics === 'dynamic' && !t?.rigidBody;
 };
+
+const dynMeshes = (meshes: any[]): any[] =>
+  meshes.filter((m) => m && m.visible !== false && isDynamicMesh(m));
 
 /** Meshes that move on their own (or by hand) never act as static colliders. */
 const isMovingTrait = (t: any): boolean =>
@@ -161,7 +182,7 @@ const isMovingTrait = (t: any): boolean =>
         t.grabbable ||
         t.rigidBody ||
         (Array.isArray(t.traits) &&
-          t.traits.some((n: unknown) => n === 'grab' || n === 'billboard' || n === 'follow'))),
+          t.traits.some((n: unknown) => ['grab', 'billboard', 'follow'].includes(n as string)))),
   );
 
 export class XRHeightfieldPhysics {
@@ -230,7 +251,7 @@ export class XRHeightfieldPhysics {
    * horizontal axes is a floor, everything else is a box (or round) prop.
    */
   private syncScene(meshes: any[], fallbackFloorY: number): SceneEnvironment | null {
-    const dyn = meshes.filter((m) => m && m.visible !== false && isDynamicMesh(m));
+    const dyn = dynMeshes(meshes);
     if (dyn.length === 0) return null;
     if (this.sceneEnv && this.sceneKey === dyn[0]) return this.sceneEnv;
 
@@ -241,22 +262,10 @@ export class XRHeightfieldPhysics {
       const t = getMeshXRTraits(mesh) as any;
       const colliderOnly = t?.collider === 'only';
       if ((mesh.visible === false && !colliderOnly) || isMovingTrait(t)) continue;
-      if (t?.collider === false || t?.collider === 'false' || t?.collider === 'none') continue;
-      const min: Vec3 = [Infinity, Infinity, Infinity];
-      const max: Vec3 = [-Infinity, -Infinity, -Infinity];
-      const m = mesh.transform as Float32Array;
-      for (const prim of mesh.primitives ?? []) {
-        const p = prim?.positions;
-        if (!p) continue;
-        for (let i = 0; i + 2 < p.length; i += 3) {
-          for (let k = 0; k < 3; k++) {
-            const w = m[k] * p[i] + m[4 + k] * p[i + 1] + m[8 + k] * p[i + 2] + m[12 + k];
-            if (w < min[k]) min[k] = w;
-            if (w > max[k]) max[k] = w;
-          }
-        }
-      }
-      if (!(min[0] <= max[0])) continue;
+      if ([false, 'false', 'none'].includes(t?.collider)) continue;
+      const aabb = meshAabb(mesh);
+      if (!aabb) continue;
+      const {min, max} = aabb;
       const spanX = max[0] - min[0];
       const spanZ = max[2] - min[2];
       if (spanX > WIDE_FLOOR_SPAN && spanZ > WIDE_FLOOR_SPAN) {
@@ -318,7 +327,7 @@ export class XRHeightfieldPhysics {
 
     const clampedDt = Math.max(0.001, Math.min(0.05, dt));
     this.elapsed += clampedDt;
-    const dyn = free.filter((m) => m && m.visible !== false && isDynamicMesh(m));
+    const dyn = dynMeshes(free);
     this.recent = this.recent.filter((f) => this.elapsed - f.time <= TOUCH_LOOK_BACK_S);
     if (dyn.length === 0) return;
     this.recent.push({
@@ -375,7 +384,7 @@ export class XRHeightfieldPhysics {
    * touching it, and one that hit no mesh (`hitMesh` is `null`) does nothing else.
    */
   public impulseOnSelect(meshes: any[], hitMesh: any, touch?: TouchRay): boolean {
-    const dyn = meshes.filter((m) => m && m.visible !== false && isDynamicMesh(m));
+    const dyn = dynMeshes(meshes);
     if (dyn.length === 0) return false;
     this.settledTime = 0;
     let idx = dyn.indexOf(hitMesh);
@@ -387,7 +396,20 @@ export class XRHeightfieldPhysics {
         ],
         radius: this.getOrCreateBody(m).radius,
       }));
-      idx = bodyNearTouch(touch, bodies, this.sceneEnv?.colliders ?? []);
+      // Anything visible in front of the body hides it, not just static
+      // colliders: a grabbable prop or a `collider: 'none'` panel the finger
+      // actually landed on must not hand the tap to the ball behind it.
+      // `pointerEvents: 'none'` meshes are tap-through by design, and dynamic
+      // bodies are skipped (the candidate would block itself). AABBs are read
+      // at tap time so a moved occluder blocks where it is now.
+      const blockers = [...(this.sceneEnv?.colliders ?? [])];
+      for (const m of meshes) {
+        if (!m?.transform || m.visible === false || dyn.includes(m)) continue;
+        if (getMeshXRTraits(m)?.pointerEvents === 'none') continue;
+        const b = meshAabb(m);
+        if (b) blockers.push(b);
+      }
+      idx = bodyNearTouch(touch, bodies, blockers);
       if (idx >= 0) hitMesh = dyn[idx];
     }
     if (idx < 0) {

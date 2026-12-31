@@ -656,6 +656,10 @@
     public func pointerDown(origin: SIMD3<Float>, direction: SIMD3<Float>, hitEntity: Entity?)
       -> Bool
     {
+      // One stroke at a time: a second pointer down mid-stroke must not
+      // silently abandon the active stroke (kept, but never reported
+      // through `onPaintStroke`) and take over painting.
+      guard painting == nil else { return false }
       let session = live.session
       for h in handles where canGrabNode(h.node) {
         guard let layout = handleLayout(for: h), let t = session.nodeTransform(at: h.node),

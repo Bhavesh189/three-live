@@ -649,6 +649,10 @@ constructor(
 
   private fun pointerDown(p: ThreeLivePointer): Boolean {
     if (disposed) return false
+    // One stroke at a time: a second pointer down mid-stroke must not
+    // silently abandon the active stroke (kept, but never reported through
+    // `onPaintStroke`) and take over painting.
+    if (painting != null) return false
     for (h in handles) {
       if (!canGrabNode(h.node)) continue
       val layout = layoutOf(h) ?: continue

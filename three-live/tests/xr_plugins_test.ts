@@ -1111,6 +1111,22 @@ function testSpatialPaint(): void {
   ctrl.end(viewer, 'right');
   ctrl.clear(undefined);
   assert(viewer.meshes.length === 0, 'clear without a viewer removes stroke meshes');
+  // A second hand beginning mid-stroke neither commits the first stroke
+  // nor takes over: the first hand still owns it and ends it normally.
+  ctrl.begin(viewer, [0, 0, 0], 'right');
+  ctrl.extend(viewer, [0.1, 0, 0], 'right', 1);
+  ctrl.extend(viewer, [0.2, 0, 0], 'right', 1);
+  ctrl.begin(viewer, [1, 0, 0], 'left');
+  assert(
+    ctrl.strokes.length === 1 && viewer.meshes.length === 1,
+    'second hand cannot begin while a stroke is active',
+  );
+  const owned = ctrl.end(viewer, 'right');
+  assert(
+    owned !== null && near(owned.lengthMeters, 0.2),
+    'first hand still ends its stroke after a second-hand begin',
+  );
+  ctrl.clear(viewer);
 }
 
 function testParticles(): void {
